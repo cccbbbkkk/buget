@@ -103,3 +103,6 @@ Din validarea modelului v0.1 pe dump (2026-11-20, detalii in `analiza-chelt.md`,
   si introducerea de cheltuieli raman pentru pasii urmatori (sectiunea B). Constatare la verificare: in fisierul din
   oct 2025 totalurile recalculate sunt egale cu randul TOTAL in toate cele 82 de luni; 9 linii au celula `cheltuit`
   goala (apar in tabul „Verificari”).
+- **2026-12-04 (B3 decis)**: repo **public** pe github.com, aplicatia publicata gratuit pe **GitHub Pages**
+  (`.github/workflows/pages.yml` publica doar folderul `app/` la fiecare push pe `main`). Commit-urile folosesc adresa
+  „noreply” de la GitHub, setata local in repo. Varianta cu repo doar local si Cloudflare Pages a fost abandonata.

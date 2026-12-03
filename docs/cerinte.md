@@ -72,4 +72,4 @@ mea, nerespinsa; „deschis” = in `intrebari-deschise.md`.
   cunoscuta, gratuita.
 - **H2** (decis) Optiune ulterioara: date pe dispozitiv (fisiere), daca se publica in store. Schema pregatita pentru
   sincronizare de la inceput.
-- **H3** (deschis) Supabase vs. Firebase; GitHub Pages (repo public) vs. Cloudflare Pages (repo privat).
+- **H3** (partial decis, 2026-12-04) Gazduire: repo **public** pe GitHub + GitHub Pages. Ramane deschis: Supabase vs. Firebase.
