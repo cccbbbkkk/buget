@@ -1,0 +1,20 @@
+# date personale - niciodata in repo (poate deveni public pentru GitHub Pages)
+data/private/
+*.xlsx
+*.tsv
+*.csv
+.env
+.env.*
+
+# build / dependinte
+node_modules/
+dist/
+.vite/
+coverage/
+*.log
+
+# sistem / editor
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json

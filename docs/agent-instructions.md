@@ -1,0 +1,63 @@
+# Instructiuni de lucru (copia canonica, independenta de unealta)
+
+Fisier citit la inceputul oricarei sesiuni, impreuna cu `docs/intrebari-deschise.md`. `CLAUDE.md` din radacina este
+doar un pointer spre acest fisier.
+
+## Ce este proiectul
+Aplicatie de buget personal / familial care inlocuieste `chelt.xlsx` (tinut manual din ian 2019). Detalii:
+`README.md` (stare, structura), `docs/cerinte.md` (cerinte numerotate), `docs/analiza-chelt.md` (sursa decodata),
+`docs/model-domeniu.md` (model v0.1). Proiectul este **independent**: dintr-o aplicatie anterioara s-au
+preluat doar principiile de autentificare si audit (o singura politica de acces, jurnal cine / cand / ce cu valori
+vechi / noi, jurnalizare care nu arunca niciodata exceptii), nu cod si nu tema vizuala.
+
+## Reguli de lucru (din colaborarea de pana acum)
+- **Utilizatorul face commit-urile.** Nu comite niciodata in numele lui; lasa munca necomisa si spune-i ce e de comis.
+- **Datele personale raman in `data/private/`** (ignorat de git). Nicio suma reala, nume de persoana sau sold nu intra
+  in fisiere comise, pentru ca repo-ul poate deveni public (GitHub Pages). Exemplele din documentatie folosesc valori
+  din xlsx doar cat e nevoie pentru a explica o conventie.
+- **Substituenti in loc de sume sensibile (regula din 2026-11-27).** Veniturile, soldurile si averea nu se scriu in
+  clar in documente: se folosesc nume explicite intre `<>` (`<salariu_lup>`, `<salariu_scuf>`, `<prima_lup>`,
+  `<sold_cont>`; `<v>` pentru o suma oarecare) plus coordonata celulei (`IT94`), ca valoarea reala sa poata fi
+  verificata in dump-ul din `data/private/`. Regula priveste documentele; codul nu contine oricum date.
+- **Intai modelul, datele la final.** Lista reala a conturilor, depozitelor si bancilor se introduce la sfarsit, in
+  aplicatie, nu in documente.
+- Documentele si interfata sunt in **romana**; codul si identificatorii tehnici in engleza.
+- Nu repropune stack-ul decat daca utilizatorul cere; deciziile si alternativele sunt in `docs/intrebari-deschise.md`.
+- Pune intrebarile **cu propunerea implicita** langa fiecare, grupate dupa momentul in care e nevoie de raspuns
+  (acum pentru model / inainte de schelet / la import), ca utilizatorul sa poata raspunde doar cu „ok”.
+- Utilizatorul raspunde in reprize, uneori la saptamani distanta: consemneaza fiecare raspuns imediat in documentul
+  potrivit (analiza, cerinte, intrebari) ca sa nu depinda de contextul conversatiei.
+- Cand utilizatorul cere coordonate sau dovezi, citeaza celulele din xlsx (`NI8`, `KR19`) ca sa poata fi verificate
+  in dump; nu afirma conventii nedemonstrate.
+
+## Conventii de fisiere
+- `docs/analiza-chelt.md`: se adauga sectiuni datate la final (`## ... (YYYY-MM-DD)`), nu se rescrie istoricul.
+- `docs/intrebari-deschise.md`: cand o intrebare primeste raspuns, se muta in sectiunea „Decise”, cu data.
+- `docs/model-domeniu.md`: versionat in antet (v0.1, v0.2 ...), cu lista schimbarilor.
+- `docs/cerinte.md`: cerinte numerotate pe litere (A1, B2 ...), cu starea decis / propus / deschis.
+
+## Unelte locale
+Masina nu are Python (stub Windows Store), node, LibreOffice sau Java modern. Xlsx-ul se citeste cu
+`tools/xlsx-dump/dump.ps1` (PowerShell 5.1, iesire pe stdout, redirectata din Git Bash) si se interogheaza cu
+`tools/xlsx-dump/an.awk`; vezi README-ul din acel folder. Cand incepe scheletul aplicatiei, node se instaleaza
+(ex. `winget install OpenJS.NodeJS.LTS`) si se noteaza aici versiunea. Comenzile Bash lungi (peste ~5 KB) se
+trunchiaza in unealta; fisierele mari se scriu cu unealta de scriere, nu prin heredoc.
+
+## Jurnalul de sesiune
+La cererea „scrie sesiunea”: `docs/ses/sesiune-buget-<yymmddHHMM>.md` (timestamp curent, nu se suprascrie un fisier
+vechi; o a doua salvare din acelasi chat = fisier nou cu ce s-a intamplat de la prima, cu link la ea). In romana, cu
+sectiunile: Context, Analiza, Decizii ale utilizatorului, Modificari aplicate, Verificari, Probleme intalnite si
+cauze, Ramas de facut, Input pentru sesiunea urmatoare. Promptul de reluare se adauga si in
+`docs/ses/xInputExample.md` (cel mai nou sus).
+
+## Reluarea unei sesiuni
+Deschide cu: „Citeste `docs/agent-instructions.md` si `docs/intrebari-deschise.md`, apoi continua de la [task].”
+In promptul de reluare include:
+1. problema / etapa exacta la care s-a ramas;
+2. ultimul document actualizat si ce s-a schimbat in el;
+3. ultima decizie a utilizatorului si ce intrebari asteapta raspuns;
+4. ultima verificare facuta (ex. interogarea awk sau, mai tarziu, comanda de build / URL testat);
+5. urmatorul pas asteptat;
+6. starea mediului (mai tarziu: proiect Supabase activ / in pauza, node instalat, `npm run dev` pe ce port);
+7. modificarile locale necomise (`git status --short`) pe care sesiunea noua le continua, nu le arunca.
+Prompt scurt si specific; nu re-explica istoria proiectului decat daca utilizatorul cere.

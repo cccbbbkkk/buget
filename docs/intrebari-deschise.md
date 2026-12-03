@@ -1,0 +1,100 @@
+# Intrebari deschise (actualizat 2026-11-20)
+
+Fiecare intrebare are propunerea implicita; „ok” inseamna propunerea. Raspunsurile se muta in „Decise” cu data si se
+consemneaza in `cerinte.md` / `analiza-chelt.md` / `model-domeniu.md`.
+
+## A. Pentru model (raspuns acum sau in prima sesiune pe acest workspace)
+- **A1 Granularitatea migrarii.** O celula `valoare` are de obicei mai multi termeni (`=263.19+161.91+(0)+150.52`), iar
+  eticheta are zilele si sursele (`lidl rf14.17 bm.8.12 rl.16.23`). Variante: (a) o tranzactie pe rand si luna, cu
+  formula in nota; (b) spargerea termenilor in cumparaturi separate, cu zi si cont, acolo unde numarul de zile din
+  eticheta = numarul de termeni, altfel (a). **Propun (b)**: mai multa munca la scriptul de migrare, dar istoricul 2022-2025
+  devine comparabil cu datele noi.
+- **A2 Bacsis in istoric.** Termenii de pana la 15 lei adunati dupa o suma mai mare la bolt / glovo / tazz / bringo /
+  freshful se migreaza ca bacsis. **Propun pragul 15 lei**; ce e peste ramane cumparatura.
+- **A3 Cheltuieli comune platite de un membru.** Analiza „pe membru” se face dupa contul platitor, fara impartire 50/50 a
+  unei cheltuieli intre membri. **Propun fara split**; daca va fi nevoie, se adauga un camp „comuna / personala”.
+- **A4 Categorii de venit.** Salariu, Prima, Chirie, Dobanda, Cashback / rewards, Rambursari primite, Altele. **Ok?**
+- **A5 Imobile.** Impozitele `s3` (imobilul 1, detinut in comun) si `s2` (imobilul 2, al lui scuf) devin etichete „imobil 1” /
+  „imobil 2” pe tranzactiile de impozit, intretinere, reparatii; **chiria (randul 108) vine de la imobilul 1?** Daca da,
+  primeste aceeasi eticheta si se vede randamentul pe imobil.
+- **A6 Nume afisate.** In aplicatie membrii apar ca „lup” si „scuf” sau cu prenumele? **Propun poreclele**, editabile.
+- **A7 Versiunea noua a xlsx.** Cand o dai, migrarea se face pe ea. Are aceeasi structura (aceleasi randuri si blocuri
+  de 5 coloane)? Se pune in `data/private/chelt-2026-MM.xlsx`.
+- **A8 Definitia „ar ramane”.** Solduri conturi curente la inceput de luna + venituri asteptate - total plan luna
+  (cum facea randul 110). Imprumuturile deschise si depozitele **nu** intra in „ar ramane”, doar in avere. **Ok?**
+- **A9 Drepturi initiale.** Ambii membri cu scriere pe toate sectiunile; restrictiile se configureaza cand apar alti
+  membri. **Ok?**
+- **A10 Monede.** RON moneda de baza, EUR moneda de raportare; conturile pot fi in orice moneda (USD / USDT la Binance?).
+  Cursurile zilnice din BNR, cu corectie manuala. **Ok?**
+
+Din validarea modelului v0.1 pe dump (2026-11-20, detalii in `analiza-chelt.md`, sectiunea cu aceeasi data):
+- **A11 Veniturile istorice.** Randurile 94-103 au in `valoare` veniturile lunii ca termeni cu flag (`IT94`, `ES97`,
+  `NJ97`, `NJ102`). **Propun**: fiecare termen cu `*1` (sau fara flag) = tranzactie `venit` in contul randului, data 1 a
+  lunii, categoria dedusa (suma mare recurenta = Salariu, `zile*tichet` la bonuri = Salariu / bonuri, decembrie cu
+  comentariul `prima` = Prima); termenii cu `*0` = venit asteptat, neincasat (linie de plan fara tranzactie). Intrebari:
+  `*0` inseamna „neincasat inca” sau „exclus din calcul”? Ce sunt `-9` / `-11` din `(<salariu>-9)` (comision, abonament)?
+  **Propun** venitul net, cu formula in nota. Pe lista A4 adaug **Vanzari** (`repart olx`, `FB95`) si **Investitii**
+  (`profit crypto`, `DX95`)?
+- **A12 Soldurile in istoric.** Soldul real pe cont e cunoscut lunar (coloana `cheltuit` 94-103), dar cheltuielile sunt
+  atribuite pe cont doar din 2022 (codurile din `ce`) si reconcilierea e globala. Variante: (a) `sold_initial` al
+  fiecarui cont = soldul real la data trecerii (ultima luna din xlsx-ul nou); tranzactiile migrate dinainte servesc
+  rapoartelor si nu intra in calculul soldului; istoricul averii vine din punctele de control; (b) sold initial din ian
+  2019 + o tranzactie de ajustare pe cont si luna care inchide diferenta. **Propun (a)**: fara mii de ajustari
+  artificiale, iar soldurile calculate sunt corecte de la lansare.
+- **A13 Planul are si venituri si transferuri.** In xlsx, `ramb pc`, `depozit`, `card` erau linii de plan care scadeau
+  „ar ramane”; cu `Datorii` scoasa din categorii, `linie_plan` primeste `tip` (cheltuiala / venit / transfer /
+  imprumut), `categorie_id` devine optional si apare `cont_destinatie_id`. „Ar ramane” (A8) = solduri curente la
+  inceput de luna + venituri planificate - cheltuieli planificate - transferuri planificate spre conturi care nu sunt
+  curente (depozit, rambursare credit). **Ok?**
+- **A14 Transferuri intre monede.** Cumpararea de EUR (`eur` in `Datorii`) iese in RON si intra in EUR: tranzactia
+  primeste `suma_destinatie` (in moneda contului destinatie). Campul `moneda` de pe tranzactie dispare (= moneda
+  contului); pentru plati cu cardul in alta moneda raman optionale `suma_originala` + `moneda_originala`, doar
+  informativ. **Ok?**
+- **A15 Imprumuturi in transe.** Aceeasi persoana primeste bani in mai multe transe (`LV107` / `MA107` / `MF107`).
+  **Propun**: `imprumut` = dosarul (persoana, directie, moneda, scadenta, stare), fara `suma` si fara
+  `tranzactie_initiala_id`; suma data = suma tranzactiilor `imprumut_dat` legate, sold deschis = date - restituiri.
+  Tranzactiile de imprumut nu au `cont_destinatie_id` (banii ies la o persoana, nu intr-un cont al portofelului).
+- **A16 Recurenta sabloanelor.** In loc de `lunar / anual`: `interval_luni` (1, 3, 6, 12) + `luna_start`, pentru
+  impozite, ITP, asigurari, abonamente anuale. **Ok?**
+
+## B. Tehnice (sesiunea urmatoare, inainte de schelet)
+- **B1 Backend.** Supabase (Postgres, SQL, politici de acces pe rand, audit prin triggere, gratuit) vs. Firebase
+  (Firestore, offline incorporat, NoSQL, reguli de securitate proprii). **Propun Supabase**; relatiile din model
+  (tranzactie - plan - imprumut - etichete) sunt relationale, iar export / migrare SQL e simplu.
+- **B2 Login.** Link pe e-mail (magic link) + Google, ambele active. **Ok?**
+- **B3 Gazduire si repo.** GitHub Pages gratuit publica doar din repo public (codul nu contine date, `data/private/`
+  e ignorat). Alternativa: repo privat + Cloudflare Pages, tot gratuit. **Propun GitHub Pages public** daca te simti
+  confortabil cu codul public; altfel Cloudflare. Numele repo-ului? Workspace-ul local este `D:\work\buget` (creat).
+- **B4 Pauza Supabase.** Proiectul gratuit intra in pauza dupa 7 zile fara trafic; keep-alive printr-un cron GitHub
+  Actions care face un apel zilnic. **Ok?**
+- **B5 Cursul BNR.** Preluare automata (necesita o functie pe server, Supabase Edge Function, din cauza CORS) vs.
+  introducere manuala. **Propun automat cu corectie manuala.**
+- **B6 Offline.** Faza 1: PWA cu cache si coada de scriere pentru introducerile facute fara semnal; local-first complet
+  (SQLite pe dispozitiv) doar daca se publica in store. **Ok?**
+- **B7 Unelte.** Instalare node LTS pe masina (winget) la inceputul scheletului. **Ok?**
+
+## C. La import (mai tarziu)
+- **C1** Lista bancilor / conturilor de importat si cate un extras exemplu per banca (CSV / XLSX), inclusiv bonuri de
+  masa; se pun in `data/private/<banca>/`.
+- **C2** Confirmarea primelor reguli de categorisire generate din dictionarul de comercianti.
+
+## D. Decise
+- **2026-11-10**: `lup` / `scuf` = cei doi membri, ambii cu venituri; conturi normalizate pe membru; `Datorii` =
+  imprumuturi pe persoane cu restituiri partiale in alte luni; lista depozitelor la final; etichete multiple pe
+  cheltuiala; intai modelul, datele la final.
+- **2026-11-11**: legenda surselor de plata (`bm`/`b` bonuri de masa, `rf` Raiffeisen, `cc` card de credit, `r`/`rl`
+  Revolut (Lup), `sr` Scuf Revolut, `s`/`si` Scuf / Scuf ING); `ramb pc` = rambursare anticipata a creditului ipotecar, motivul
+  xlsx-ului; `lup w` = pranz la munca („lup Work”); `yn` fractionar = plata partiala; planul lunar ramane in model.
+- **2026-11-16**: `|` separa doua surse de plata in aceeasi luna (`bolt 7.8.8 | 16`: 7 si 8 dintr-un cont, 16 din
+  contul lui scuf; `x | y` = fara bolt luna aceea; `r1.5.6 | 19.7` = Revolut-ul meu pe 1, 5, 6); `B` = Binance; zona de
+  sub randul 115 ramane pe mai incolo; `lup w`: datorii inchise, se migreaza net (se platea dintr-un cont si se primea
+  in altul); `s3` / `s2` = impozit pe imobilul 1 (detinut in comun) / imobilul 2 (al lui scuf), numarul =
+  ziua; se migreaza tot ce se poate; urmeaza o versiune a xlsx-ului cu cateva luni in plus, apoi completare din
+  extrase de cont si introducere cash; bonuri de masa fizic / card irelevant, extras disponibil.
+- **2026-11-27**: intrebarile se iau **cate una, in ordinea importantei** (utilizatorul revine rar la proiect);
+  documentele folosesc **substituenti** in loc de sume sensibile si de nume (`<salariu_lup>`, `<persoana A>`; regula in
+  `agent-instructions.md`); documentatia a fost anonimizata (sume, persoane, imobile, credit, proiectul de pornire) si
+  repo-ul **reporneste fara istoric**, ca sa poata fi publicat pe github.com; primul commit = analiza, al doilea = o
+  prima versiune a aplicatiei in care se pot **analiza datele incarcate**; datele de intrare pot fi fictive si trebuie
+  sa poata fi **reluate de la zero** oricand (in testare), iar datele initiale „de productie” vor veni dintr-un xlsx
+  nou, cu structura asemanatoare in proportie de peste 80% (deci citirea nu se bazeaza pe numere de rand fixe).

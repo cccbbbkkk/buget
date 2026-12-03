@@ -1,0 +1,19 @@
+{
+  "folders": [
+    { "path": "." }
+  ],
+  "settings": {
+    "files.encoding": "utf8",
+    "files.eol": "\n",
+    "files.insertFinalNewline": true,
+    "editor.rulers": [120],
+    "search.exclude": {
+      "data/private/**": true,
+      "node_modules/**": true,
+      "dist/**": true
+    },
+    "files.watcherExclude": {
+      "data/private/**": true
+    }
+  }
+}
