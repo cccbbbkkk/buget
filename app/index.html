@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="ro">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Buget - analiza datelor</title>
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <header class="top">
+    <h1>Buget <span>analiza datelor incarcate</span></h1>
+    <div id="source" class="source" hidden>
+      <span id="source-name"></span>
+      <button type="button" id="btn-replace">Incarca alt fisier</button>
+      <button type="button" id="btn-reset" class="danger">Sterge datele</button>
+    </div>
+  </header>
+
+  <main>
+    <section id="start" class="card start">
+      <h2>Incarca fisierul de buget</h2>
+      <p>Alege fisierul <code>.xlsx</code> cu foaia de cheltuieli. Fisierul este citit <strong>doar in acest browser</strong>:
+        nu se trimite nicaieri, iar „Sterge datele” il scoate complet. Poti reincarca oricand alt fisier si porni de la zero.</p>
+      <label class="drop" id="drop">
+        <input type="file" id="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
+        <span>Atinge pentru a alege fisierul sau trage-l aici</span>
+      </label>
+      <p class="or">sau</p>
+      <button type="button" id="btn-demo">Deschide datele demonstrative (fictive)</button>
+      <p id="error" class="error" role="alert" hidden></p>
+    </section>
+
+    <section id="work" hidden>
+      <nav class="tabs" id="tabs" role="tablist"></nav>
+      <div id="view"></div>
+    </section>
+  </main>
+
+  <div id="tooltip" class="tooltip" hidden></div>
+
+  <script src="js/zip.js"></script>
+  <script src="js/xlsx.js"></script>
+  <script src="js/formula.js"></script>
+  <script src="js/chelt.js"></script>
+  <script src="js/demo.js"></script>
+  <script src="js/store.js"></script>
+  <script src="js/ui.js"></script>
+</body>
+</html>

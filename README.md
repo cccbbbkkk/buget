@@ -5,15 +5,17 @@ ianuarie 2019. Telefon-first: introducere rapida a cheltuielilor cash, import de
 portofel comun pentru doi membri (drepturi pe sectiuni), imprumuturi pe persoane, depozite, plan lunar vs. platit,
 avere in EUR, etichete multiple pe cheltuiala.
 
-## Stare (2026-11-16)
-Faza de **analiza si model**. Nu exista cod. Xlsx-ul sursa este decodat complet (`docs/analiza-chelt.md`), cerintele
-sunt consolidate (`docs/cerinte.md`), modelul de domeniu v0.1 este scris ca draft de validat (`docs/model-domeniu.md`).
-Urmeaza: raspunsurile la `docs/intrebari-deschise.md` sectiunea A, validarea modelului, apoi deciziile tehnice
-(sectiunea B) si scheletul aplicatiei.
+## Stare (2026-11-27)
+Exista o **prima versiune** in `app/`: o pagina care citeste fisierul xlsx direct in browser si arata analiza lui
+(luni, categorii, comercianti, venituri, solduri, verificari). Se deschide cu dublu-click pe `app/index.html`; are si
+date demonstrative fictive. Nu are inca baza de date, login sau introducere de cheltuieli: vezi `app/README.md`.
+Analiza xlsx-ului (`docs/analiza-chelt.md`), cerintele (`docs/cerinte.md`) si modelul de domeniu v0.1
+(`docs/model-domeniu.md`) raman baza pentru pasii urmatori; ce e de decis este in `docs/intrebari-deschise.md`.
 
 ## Unde sunt lucrurile
 | Cale | Rol |
 |---|---|
+| `app/` | prima versiune a aplicatiei: analiza datelor incarcate, fara server (`app/README.md`) |
 | `docs/agent-instructions.md` | cum se lucreaza in acest repo (reguli, conventii, reluarea unei sesiuni) |
 | `docs/cerinte.md` | cerintele consolidate din discutii, numerotate |
 | `docs/analiza-chelt.md` | analiza xlsx-ului sursa: structura, conventii, legenda codurilor, raspunsuri |

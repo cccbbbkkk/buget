@@ -1,0 +1,55 @@
+# app/ - prima versiune: analiza datelor incarcate
+
+Pagina statica, fara server, fara instalare si fara biblioteci externe. Citeste fisierul `.xlsx` de buget **direct in
+browser** si arata ce a inteles din el. Fisierul nu este trimis nicaieri.
+
+## Cum o deschizi
+- **Pe calculator**: dublu-click pe `app/index.html` (Edge, Chrome sau Firefox la zi).
+- **Fara fisier**: butonul „Deschide datele demonstrative (fictive)” sau direct `index.html?demo`.
+- **Pe telefon**: dupa publicare (GitHub Pages serveste folderul ca atare; nu exista pas de build).
+
+## Reluarea de la zero
+- „Incarca alt fisier” inlocuieste datele curente cu cele din fisierul nou.
+- „Sterge datele” goleste tot ce a pastrat pagina in browser (ultimul fisier, tinut local in IndexedDB ca sa nu-l
+  reincarci la fiecare deschidere). Fisierul original nu este atins.
+
+## Ce arata
+| Tab | Continut |
+|---|---|
+| Rezumat | perioada, total si medie, venituri, transferuri, bacsis; grafic pe luni; total pe categorii |
+| Pe luni | estimat, cheltuit, venituri, „ar ramane”, sold real si verificarea totalului pentru fiecare luna |
+| Detaliu luna | liniile lunii pe categorii, cu termenii formulei (bacsisul marcat), conturile si veniturile detectate |
+| Comercianti | total, numar de luni, medie si bacsis pe comerciant; pragul de bacsis se poate schimba |
+| Venituri si solduri | incasat / neincasat, cheltuit, „ar trebui sa fie”, sold real, diferenta, curs |
+| Verificari | ce structura a fost recunoscuta, totaluri recalculate fata de fisier, linii de verificat |
+
+## Cum recunoaste structura
+Nu foloseste numere de rand fixe, ca sa mearga si pe o versiune a fisierului cu randuri in plus sau in minus:
+- foaia `chelt` (altfel prima foaie);
+- randul de antet = cel cu celulele `ce`, `valoare`, `yn`, `cheltuit`, `t/cat`; fiecare `ce` deschide o luna;
+- prima luna din data aflata deasupra antetului, apoi cate o luna pe bloc;
+- categoriile = etichetele din coloana A, pana la randul `TOTAL`;
+- zona de solduri = de sub `TOTAL` pana la randul cu `SUM(...)` in coloana `valoare`;
+- veniturile = termenii adunati la soldul lunii trecute in formulele conturilor (flagul `*1` / `*0` = incasat / nu).
+
+Daca ceva nu este recunoscut, tabul „Verificari” spune ce lipseste.
+
+## Fisiere
+| Fisier | Rol |
+|---|---|
+| `js/zip.js` | cititor ZIP minimal (xlsx este o arhiva) |
+| `js/xlsx.js` | foaia -> celule (valoare + formula) si comentarii |
+| `js/formula.js` | descompune formulele in termeni si grupuri |
+| `js/chelt.js` | recunoaste structura si construieste setul de date |
+| `js/demo.js` | date demonstrative fictive, in aceeasi forma ca foaia reala |
+| `js/store.js` | pastrarea locala a ultimului fisier |
+| `js/ui.js` | interfata |
+| `dev/selftest.html` | autotest |
+
+## Autotest
+```bash
+tools/selftest.sh                                   # formule + date demonstrative
+tools/selftest.sh data/private/chelt-2025-10.xlsx   # si pe fisierul real; afiseaza numaratori, nu sume
+```
+Ruleaza pagina `dev/selftest.html` in Edge fara interfata si afiseaza `REZULTAT: TOATE AU TRECUT` sau ce a esuat.
+Verificarea principala: totalurile recalculate pe fiecare luna sunt egale cu cele din randul `TOTAL` al fisierului.

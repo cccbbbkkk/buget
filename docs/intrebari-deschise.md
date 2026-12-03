@@ -98,3 +98,8 @@ Din validarea modelului v0.1 pe dump (2026-11-20, detalii in `analiza-chelt.md`,
   prima versiune a aplicatiei in care se pot **analiza datele incarcate**; datele de intrare pot fi fictive si trebuie
   sa poata fi **reluate de la zero** oricand (in testare), iar datele initiale „de productie” vor veni dintr-un xlsx
   nou, cu structura asemanatoare in proportie de peste 80% (deci citirea nu se bazeaza pe numere de rand fixe).
+- **2026-11-27 (prima versiune)**: `app/` = pagina statica fara server si fara build, care citeste xlsx-ul in browser
+  si il analizeaza; datele se pot sterge si reincarca oricand; exista date demonstrative fictive. Baza de date, loginul
+  si introducerea de cheltuieli raman pentru pasii urmatori (sectiunea B). Constatare la verificare: in fisierul din
+  oct 2025 totalurile recalculate sunt egale cu randul TOTAL in toate cele 82 de luni; 9 linii au celula `cheltuit`
+  goala (apar in tabul „Verificari”).

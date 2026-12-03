@@ -43,6 +43,11 @@ Masina nu are Python (stub Windows Store), node, LibreOffice sau Java modern. Xl
 (ex. `winget install OpenJS.NodeJS.LTS`) si se noteaza aici versiunea. Comenzile Bash lungi (peste ~5 KB) se
 trunchiaza in unealta; fisierele mari se scriu cu unealta de scriere, nu prin heredoc.
 
+Aplicatia din `app/` este JavaScript simplu, fara pas de build (scripturi clasice, nu module, ca sa mearga si
+deschisa direct din fisier). Se verifica cu `tools/selftest.sh [cale/fisier.xlsx]`, care ruleaza
+`app/dev/selftest.html` in Edge fara interfata; ruleaza-l dupa orice modificare in `app/js/`. Capturi de ecran pentru
+verificare vizuala: `msedge --headless=new --screenshot=... "file:///.../app/index.html?demo&tab=luna"`.
+
 ## Jurnalul de sesiune
 La cererea „scrie sesiunea”: `docs/ses/sesiune-buget-<yymmddHHMM>.md` (timestamp curent, nu se suprascrie un fisier
 vechi; o a doua salvare din acelasi chat = fisier nou cu ce s-a intamplat de la prima, cu link la ea). In romana, cu

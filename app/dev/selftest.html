@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="ro">
+<head>
+  <meta charset="utf-8">
+  <title>Buget - autotest</title>
+</head>
+<body>
+  <!-- Autotest: verifica cititorul pe datele demonstrative si, optional, pe un fisier local (?f=cale/relativa.xlsx).
+       Pentru ?f= browserul trebuie pornit cu acces la fisiere locale; vezi app/README.md. Afiseaza doar numaratori. -->
+  <pre id="out">ruleaza...</pre>
+  <script src="../js/zip.js"></script>
+  <script src="../js/xlsx.js"></script>
+  <script src="../js/formula.js"></script>
+  <script src="../js/chelt.js"></script>
+  <script src="../js/demo.js"></script>
+  <script>
+    (async function () {
+      var B = window.Buget, log = [], failed = 0;
+      function check(name, ok, detail) { if (!ok) failed++; log.push((ok ? 'OK   ' : 'FAIL ') + name + (detail ? ' -> ' + detail : '')); }
+      function summary(d) {
+        return {
+          foaie: d.meta.sheetName, luni: d.months.length, prima: d.meta.firstMonth, ultima: d.meta.lastMonth,
+          ultimaCuCheltuieli: d.meta.lastUsedMonth, antet: d.meta.headerRow, total: d.meta.totalRow, solduri: d.meta.sumRow,
+          categorii: d.categories.map(function (c) { return c.name + ' ' + c.rowStart + '-' + c.rowEnd; }).join('; '),
+          linii: d.lines.length, celule: d.meta.cellCount, formule: d.meta.formulaCount, comentarii: d.meta.commentCount,
+          comercianti: d.merchants.length, luniCuDiferente: d.checks.monthsMismatch.length,
+          luniCuVenituri: d.months.filter(function (m) { return m.incomeReceived > 0; }).length,
+          luniCuSoldReal: d.months.filter(function (m) { return m.recon.sunt !== null; }).length,
+          luniCuBacsis: d.months.filter(function (m) { return m.tips > 0; }).length,
+          cheltuitGol: d.checks.missingSpent.length, platiPartiale: d.checks.fractionalYn.length, neplatite: d.checks.unpaid.length, faraEticheta: d.checks.noLabel.length,
+          negative: d.checks.negative.length, formuleNedescompuse: d.checks.unparsed.length,
+          liniiCuTermeni: d.lines.filter(function (l) { return l.terms && l.terms.length > 1; }).length,
+          avertismente: d.warnings
+        };
+      }
+      try {
+        // 1. formule
+        var F = B.formula;
+        function vals(src) { return F.terms(F.parse(src), function () { return 10; }).map(function (t) { return t.value; }).join(','); }
+        check('formula: suma cu grup', vals('11.5+22.25+(0)+33.4+(44.1+55.2)') === '11.5,22.25,0,33.4,44.1,55.2');
+        var groups = F.terms(F.parse('1+(2+3)+4'), null).map(function (t) { return t.group; }).join('');
+        check('formula: grupuri', groups === '0110', groups);
+        check('formula: inmultire si minus', vals('12.24*2-5') === '24.48,-5', vals('12.24*2-5'));
+        check('formula: referinta', vals('100*1+IQ94+(4321-7)*0') === '100,10,0', vals('100*1+IQ94+(4321-7)*0'));
+        check('formula: functie opaca', F.terms(F.parse('SUM(A1:A9)+1'), null)[0].value === null);
+        check('formula: text invalid', F.parse('"abc"&A1') === null);
+
+        // 2. date demonstrative
+        var demo = B.chelt.analyze(B.demo.build());
+        var s = summary(demo);
+        check('demo: 18 luni', s.luni === 18, String(s.luni));
+        check('demo: prima luna 2025-01', s.prima === '2025-01', s.prima);
+        check('demo: 9 categorii', demo.categories.length === 9, s.categorii);
+        check('demo: totaluri egale cu fisierul', s.luniCuDiferente === 0, String(s.luniCuDiferente));
+        check('demo: venituri detectate', s.luniCuVenituri === 18, String(s.luniCuVenituri));
+        check('demo: salariu neincasat in ultima luna', demo.months[17].incomeExpected > demo.months[17].incomeReceived);
+        check('demo: bacsis detectat', s.luniCuBacsis > 0);
+        check('demo: plata partiala', s.platiPartiale === 1, String(s.platiPartiale));
+        check('demo: sold real', s.luniCuSoldReal === 17, String(s.luniCuSoldReal));
+        check('demo: fara avertismente', s.avertismente.length === 0, s.avertismente.join(' | '));
+        log.push('demo: ' + JSON.stringify(s));
+
+        // 3. fisier local, optional
+        var f = new URLSearchParams(location.search).get('f');
+        if (f) {
+          var buf = await (await fetch(f)).arrayBuffer();
+          var t0 = performance.now();
+          var wb = await B.xlsx.readWorkbook(buf, 'chelt');
+          var d = B.chelt.analyze(wb);
+          var ms = Math.round(performance.now() - t0);
+          var r = summary(d);
+          check('fisier: structura recunoscuta', r.luni > 0 && d.categories.length > 0);
+          check('fisier: totaluri egale cu fisierul', r.luniCuDiferente === 0,
+            d.checks.monthsMismatch.map(function (i) {
+              var m = d.months[i];
+              return m.key + ' (estimat ' + (m.estimat - m.fileEstimat).toFixed(2) + ', cheltuit ' + (m.cheltuit - m.fileCheltuit).toFixed(2) + ')';
+            }).join(', '));
+          log.push('fisier (' + ms + ' ms): ' + JSON.stringify(r));
+        }
+      } catch (err) {
+        failed++; log.push('EXCEPTIE: ' + (err && err.stack ? err.stack : err));
+      }
+      log.unshift(failed ? 'REZULTAT: ' + failed + ' ESUATE' : 'REZULTAT: TOATE AU TRECUT');
+      document.getElementById('out').textContent = log.join('\n');
+      document.title = failed ? 'FAIL' : 'PASS';
+    })();
+  </script>
+</body>
+</html>
