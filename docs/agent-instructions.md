@@ -66,3 +66,10 @@ In promptul de reluare include:
 6. starea mediului (mai tarziu: proiect Supabase activ / in pauza, node instalat, `npm run dev` pe ce port);
 7. modificarile locale necomise (`git status --short`) pe care sesiunea noua le continua, nu le arunca.
 Prompt scurt si specific; nu re-explica istoria proiectului decat daca utilizatorul cere.
+
+## Supabase
+Proiectul `buget` (regiune West EU); adresa si cheia publica sunt in `app/js/config.js`. Asistentul nu are parola
+bazei si nici cheia secreta, si nu le cere: schimbarile de schema se scriu ca fisier nou numerotat in
+`supabase/migrations/` si le ruleaza utilizatorul in SQL Editor. Fara cont in proiect, asistentul poate verifica doar
+ce nu cere login (pagina se incarca, proiectul raspunde); restul il confirma utilizatorul. Adresele permise pentru
+linkul de login se seteaza in Supabase la Authentication -> URL Configuration.

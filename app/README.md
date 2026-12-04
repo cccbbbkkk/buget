@@ -53,3 +53,9 @@ tools/selftest.sh data/private/chelt-2025-10.xlsx   # si pe fisierul real; afise
 ```
 Ruleaza pagina `dev/selftest.html` in Edge fara interfata si afiseaza `REZULTAT: TOATE AU TRECUT` sau ce a esuat.
 Verificarea principala: totalurile recalculate pe fiecare luna sunt egale cu cele din randul `TOTAL` al fisierului.
+
+## Portofel (`portofel.html`)
+A doua pagina: datele stau in baza de date Supabase, nu in browser. Login cu link pe e-mail, creare portofel,
+introducerea unei cheltuieli (suma, data, categorie, cont, comerciant, bacsis, nota), lista ultimelor 50 si stergere.
+Schema si regulile de acces: `supabase/migrations/`. Conectarea: `js/config.js`; biblioteca: `vendor/supabase.js`
+(@supabase/supabase-js 2.120.0, copiata local).

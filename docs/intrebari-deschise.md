@@ -106,3 +106,11 @@ Din validarea modelului v0.1 pe dump (2026-11-20, detalii in `analiza-chelt.md`,
 - **2026-12-04 (B3 decis)**: repo **public** pe github.com, aplicatia publicata gratuit pe **GitHub Pages**
   (`.github/workflows/pages.yml` publica doar folderul `app/` la fiecare push pe `main`). Commit-urile folosesc adresa
   „noreply” de la GitHub, setata local in repo. Varianta cu repo doar local si Cloudflare Pages a fost abandonata.
+- **2026-12-04 (B1 decis)**: backend = **Supabase** (Postgres + login + politici de acces pe rand). Utilizatorul vrea
+  sa poata accesa baza si cu un client obisnuit de baze de date (DBeaver): se poate, fiind Postgres standard.
+  Retusurile de afisare pe telefon se fac mai tarziu; pe datele demonstrative, in Firefox pe telefon, nu au aparut probleme.
+- **2026-12-04 (portofel, pasul 1)**: proiect Supabase creat (regiune West EU); login prin **link pe e-mail**
+  (B2, partea cu Google ramane pentru mai tarziu); schema in `supabase/migrations/0001_portofel.sql` (portofel, membri,
+  conturi, categorii, tranzactii, jurnal, politici de acces pe rand), rulata de utilizator in SQL Editor; ecranul
+  `app/portofel.html` = login, creare portofel, introducerea si stergerea unei cheltuieli. Biblioteca Supabase este
+  copiata in `app/vendor/` (fara CDN). Neverificat de asistent: tot ce cere login (nu are cont in proiect).

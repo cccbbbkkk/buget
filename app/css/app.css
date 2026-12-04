@@ -91,3 +91,13 @@ summary { cursor: pointer; padding: 6px 0; }
 .chart .hit:hover + .mark, .chart .mark.hover { opacity: 0.7; }
 .tooltip { position: fixed; z-index: 10; pointer-events: none; background: var(--text); color: var(--surface);
   font-size: 12px; padding: 6px 8px; border-radius: 6px; max-width: 240px; }
+
+/* formulare (portofel) */
+a { color: var(--series); }
+.form { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; align-items: end; text-align: left; }
+.field { display: flex; flex-direction: column; gap: 3px; font-size: 13px; color: var(--text-2); }
+.field input, .field select { width: 100%; font: inherit; font-size: 16px; color: var(--text); background: var(--surface);
+  border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; min-height: 42px; }
+button.primary { background: var(--series); border-color: var(--series); color: #ffffff; min-height: 42px; font-weight: 600; }
+button:disabled { opacity: 0.5; cursor: default; }
+.note.error { background: transparent; border: 1px solid var(--critical); }

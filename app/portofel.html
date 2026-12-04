@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="ro">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Buget - portofel</title>
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <header class="top">
+    <h1>Buget <span>portofel</span></h1>
+    <div class="source">
+      <a href="index.html">Analiza fisierului xlsx</a>
+      <span id="who"></span>
+      <button type="button" id="btn-logout" hidden>Iesi din cont</button>
+    </div>
+  </header>
+
+  <main>
+    <p id="message" class="note" role="status" hidden></p>
+    <div id="view"><p class="muted">Se incarca...</p></div>
+  </main>
+
+  <script src="vendor/supabase.js"></script>
+  <script src="js/config.js"></script>
+  <script src="js/portofel.js"></script>
+</body>
+</html>
