@@ -131,3 +131,7 @@ Din validarea modelului v0.1 pe dump (2026-11-20, detalii in `analiza-chelt.md`,
   categorie, comerciant, bacsis, nota, etichete), nu doar sterge; efectul se vede in luna ei si in solduri. Soldurile
   nu se stocheaza (nici cele de inceput de luna): se recalculeaza la fiecare afisare, deci o corectura se propaga
   singura. Cerut de utilizator; acceptat de el ca o inregistrare veche poate lipsi din lista ultimelor 50.
+- **2026-12-09 (test cap-coada)**: utilizatorul a rulat `0002` si a creat un cont de test; `tools/e2e.sh` a trecut
+  toate cele 27 de verificari pe baza reala: izolare intre portofele, conturi cu sold de pornire, etichete,
+  cheltuiala mai veche decat soldul, corecturi de suma / data / cont cu sold recalculat, scrieri nepermise refuzate,
+  stergere logica, jurnal cu valori vechi / noi. Rularea SQL ramane la utilizator (asistentul nu primeste token de cont).

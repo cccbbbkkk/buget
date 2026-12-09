@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="ro">
+<head>
+  <meta charset="utf-8">
+  <title>Buget - test cap-coada pe baza de date</title>
+</head>
+<body>
+  <!-- Test cap-coada pe proiectul Supabase real, cu un cont de test (?email=...&password=...; vezi tools/e2e.sh).
+       Foloseste aceleasi apeluri ca portofel.js. Lucreaza doar in portofelul contului de test si sterge la final
+       ce a creat. Parola nu se scrie in repo: vine din data/private/test-account.txt. -->
+  <pre id="out">ruleaza...</pre>
+  <script src="../vendor/supabase.js"></script>
+  <script src="../js/config.js"></script>
+  <script>
+    (async function () {
+      var log = [], failed = 0;
+      function check(name, ok, detail) { if (!ok) failed++; log.push((ok ? 'OK   ' : 'FAIL ') + name + (detail !== undefined ? ' -> ' + detail : '')); }
+      function must(res, what) { if (res.error) throw new Error(what + ': ' + res.error.message); return res.data; }
+      function day(offset) {
+        var d = new Date(Date.now() + offset * 86400000);
+        return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+      }
+      var params = new URLSearchParams(location.search);
+      var cfg = window.Buget.config;
+      var db = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });
+      var made = { tx: [], tags: [], accounts: [] };
+      var wallet = null;
+
+      async function balance(accountId) {
+        var rows = must(await db.from('account_balances').select('balance').eq('account_id', accountId), 'sold');
+        return rows.length ? Number(rows[0].balance) : null;
+      }
+
+      try {
+        // 1. login
+        var login = await db.auth.signInWithPassword({ email: params.get('email'), password: params.get('password') });
+        if (login.error) throw new Error('login: ' + login.error.message);
+        var user = login.data.user;
+        check('login cu contul de test', !!user);
+
+        // 2. portofel (creat la prima rulare)
+        var mine = must(await db.from('wallet_members').select('wallet_id, display_name, role, wallets (id, name)').eq('user_id', user.id), 'membri');
+        if (!mine.length) {
+          must(await db.rpc('create_wallet', { p_name: 'test', p_display_name: 'Test' }), 'create_wallet');
+          mine = must(await db.from('wallet_members').select('wallet_id, display_name, role, wallets (id, name)').eq('user_id', user.id), 'membri');
+          log.push('     (portofelul de test a fost creat acum)');
+        }
+        check('contul de test are exact un portofel', mine.length === 1, mine.length);
+        wallet = mine[0].wallets.id;
+        check('este administrator in portofelul lui', mine[0].role === 'admin', mine[0].role);
+
+        // 3. izolare: vede doar portofelul lui, desi in baza exista si altele
+        var wallets = must(await db.from('wallets').select('id'), 'portofele');
+        check('vede un singur portofel (al lui)', wallets.length === 1 && wallets[0].id === wallet, wallets.length);
+        var allMembers = must(await db.from('wallet_members').select('wallet_id'), 'toti membrii');
+        check('nu vede membri din alte portofele', allMembers.every(function (m) { return m.wallet_id === wallet; }), allMembers.length);
+        var allTx = must(await db.from('transactions').select('wallet_id'), 'toate tranzactiile');
+        check('nu vede cheltuieli din alte portofele', allTx.every(function (t) { return t.wallet_id === wallet; }), allTx.length);
+        var allAudit = must(await db.from('audit_log').select('wallet_id'), 'jurnal');
+        check('nu vede jurnalul altor portofele', allAudit.every(function (t) { return t.wallet_id === wallet; }), allAudit.length);
+
+        // 4. date de pornire
+        var cats = must(await db.from('categories').select('id, name').eq('wallet_id', wallet).order('sort_order'), 'categorii');
+        check('9 categorii de pornire', cats.length === 9, cats.map(function (c) { return c.name; }).join(', '));
+        var accounts = must(await db.from('accounts').select('id, name, type').eq('wallet_id', wallet).is('deleted_at', null), 'conturi');
+        check('contul Numerar exista', accounts.some(function (a) { return a.name === 'Numerar' && a.type === 'cash'; }));
+
+        // 5. cont nou cu sold de pornire
+        var stamp = Date.now();
+        var acc = must(await db.from('accounts').insert({ wallet_id: wallet, name: 'Test card ' + stamp, type: 'current', currency: 'RON',
+          owner_user_id: user.id, initial_balance: 1000, initial_balance_date: day(0) }).select('id').single(), 'cont nou');
+        made.accounts.push(acc.id);
+        check('cont nou: sold = soldul de pornire', await balance(acc.id) === 1000, await balance(acc.id));
+
+        // 6. cheltuiala cu eticheta noua
+        var tag = must(await db.from('tags').insert({ wallet_id: wallet, name: 'Test eticheta ' + stamp }).select('id').single(), 'eticheta');
+        made.tags.push(tag.id);
+        var id1 = crypto.randomUUID();
+        must(await db.from('transactions').insert({ id: id1, wallet_id: wallet, kind: 'expense', date: day(0), account_id: acc.id,
+          category_id: cats[0].id, amount: 100, tip: 5, merchant: 'test', note: null }), 'cheltuiala');
+        made.tx.push(id1);
+        must(await db.from('transaction_tags').insert({ wallet_id: wallet, transaction_id: id1, tag_id: tag.id }), 'legatura eticheta');
+        check('cheltuiala de 100 + 5 bacsis scade soldul la 895', await balance(acc.id) === 895, await balance(acc.id));
+        var read = must(await db.from('transactions').select('id, amount, tip, transaction_tags (tag_id)').eq('id', id1).single(), 'citire');
+        check('cheltuiala se citeste cu eticheta ei', read.transaction_tags.length === 1 && read.transaction_tags[0].tag_id === tag.id);
+
+        // 7. cheltuiala mai veche decat soldul de pornire nu schimba soldul
+        var id2 = crypto.randomUUID();
+        must(await db.from('transactions').insert({ id: id2, wallet_id: wallet, kind: 'expense', date: day(-40), account_id: acc.id,
+          category_id: cats[1].id, amount: 50, tip: 0 }), 'cheltuiala veche');
+        made.tx.push(id2);
+        check('cheltuiala de acum 40 de zile nu schimba soldul', await balance(acc.id) === 895, await balance(acc.id));
+
+        // 8. corecturi
+        must(await db.from('transactions').update({ amount: 200 }).eq('id', id1), 'corectura suma');
+        check('corectura sumei 100 -> 200 duce soldul la 795', await balance(acc.id) === 795, await balance(acc.id));
+        must(await db.from('transactions').update({ date: day(0) }).eq('id', id2), 'corectura data');
+        check('mutarea cheltuielii vechi pe azi scade soldul la 745', await balance(acc.id) === 745, await balance(acc.id));
+        var numerar = accounts.filter(function (a) { return a.name === 'Numerar'; })[0];
+        var before = await balance(numerar.id);
+        must(await db.from('transactions').update({ account_id: numerar.id }).eq('id', id2), 'corectura cont');
+        check('mutarea pe alt cont: contul vechi revine la 795', await balance(acc.id) === 795, await balance(acc.id));
+        check('mutarea pe alt cont: contul nou scade cu 50', Math.abs((await balance(numerar.id)) - (before - 50)) < 0.005);
+        must(await db.from('transaction_tags').delete().eq('transaction_id', id1).in('tag_id', [tag.id]), 'scoatere eticheta');
+        var links = must(await db.from('transaction_tags').select('tag_id').eq('transaction_id', id1), 'legaturi');
+        check('eticheta se poate scoate de pe cheltuiala', links.length === 0, links.length);
+
+        // 9. reguli de integritate
+        var dup = await db.from('tags').insert({ wallet_id: wallet, name: 'TEST ETICHETA ' + stamp });
+        check('eticheta cu acelasi nume (alte litere mari) este refuzata', !!dup.error, dup.error ? dup.error.code : 'acceptata');
+        var zero = await db.from('transactions').insert({ wallet_id: wallet, date: day(0), account_id: acc.id, amount: 0 });
+        check('suma zero este refuzata', !!zero.error, zero.error ? zero.error.code : 'acceptata');
+        var foreign = await db.from('transactions').insert({ wallet_id: crypto.randomUUID(), date: day(0), account_id: acc.id, amount: 10 });
+        check('scrierea in alt portofel este refuzata', !!foreign.error, foreign.error ? foreign.error.code : 'acceptata');
+        var direct = await db.from('wallets').insert({ name: 'pe ocolite' });
+        check('portofel creat direct, fara functie, este refuzat', !!direct.error, direct.error ? direct.error.code : 'acceptat');
+        var selfAdd = await db.from('wallet_members').insert({ wallet_id: wallet, user_id: crypto.randomUUID(), display_name: 'intrus' });
+        check('adaugarea directa de membri este refuzata', !!selfAdd.error, selfAdd.error ? selfAdd.error.code : 'acceptata');
+
+        // 10. stergere logica si jurnal
+        must(await db.from('transactions').update({ deleted_at: new Date().toISOString() }).eq('id', id1), 'stergere');
+        check('stergerea cheltuielii readuce soldul la 1000', await balance(acc.id) === 1000, await balance(acc.id));
+        var audit = must(await db.from('audit_log').select('action, old_row, new_row, user_id').eq('row_id', id1).order('id'), 'jurnal tranzactie');
+        check('jurnal: 1 inserare + 2 modificari pentru cheltuiala', audit.map(function (a) { return a.action; }).join(',') === 'insert,update,update', audit.map(function (a) { return a.action; }).join(','));
+        check('jurnal: valoarea veche si cea noua', audit.length > 1 && Number(audit[1].old_row.amount) === 100 && Number(audit[1].new_row.amount) === 200);
+        check('jurnal: cine a facut modificarea', audit.length > 0 && audit.every(function (a) { return a.user_id === user.id; }));
+      } catch (err) {
+        failed++; log.push('EXCEPTIE: ' + (err && err.message ? err.message : err));
+      }
+
+      // curatenie: sterge doar ce a creat acest test
+      try {
+        if (made.tx.length) must(await db.from('transactions').delete().in('id', made.tx), 'curatenie tranzactii');
+        if (made.tags.length) must(await db.from('tags').delete().in('id', made.tags), 'curatenie etichete');
+        if (made.accounts.length) must(await db.from('accounts').delete().in('id', made.accounts), 'curatenie conturi');
+        log.push('     curatenie: sterse ' + made.tx.length + ' cheltuieli, ' + made.tags.length + ' etichete, ' + made.accounts.length + ' conturi de test');
+      } catch (err) {
+        failed++; log.push('CURATENIE ESUATA: ' + err.message);
+      }
+      await db.auth.signOut();
+
+      log.unshift(failed ? 'REZULTAT: ' + failed + ' ESUATE' : 'REZULTAT: TOATE AU TRECUT');
+      document.getElementById('out').textContent = log.join('\n');
+      document.title = failed ? 'FAIL' : 'PASS';
+    })();
+  </script>
+</body>
+</html>

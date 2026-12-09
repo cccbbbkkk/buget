@@ -75,3 +75,8 @@ ce nu cere login (pagina se incarca, proiectul raspunde); restul il confirma uti
 linkul de login se seteaza in Supabase la Authentication -> URL Configuration.
 Ecranul de dupa login se verifica vizual cu `app/dev/portofel-preview.html` (Supabase inlocuit cu un fals cu date
 fictive; `?edit` deschide formularul de cont), prin captura de ecran in Edge fara interfata.
+Exista un **cont de test** in proiect (creat de utilizator, 2026-12-09); datele lui sunt in
+`data/private/test-account.txt` (e-mail pe randul 1, parola pe randul 2, necomis). `tools/e2e.sh` ruleaza
+`app/dev/e2e.html`: test cap-coada pe baza reala, doar in portofelul contului de test, cu curatenie la final. Ruleaza-l
+dupa orice migrare noua si dupa orice schimbare a apelurilor din `app/js/portofel.js`, si adauga-i verificari pentru
+ce e nou. Testul nu apasa butoanele din pagina: formularele raman de confirmat de utilizator.
