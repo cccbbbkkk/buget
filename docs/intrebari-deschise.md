@@ -148,3 +148,8 @@ Din validarea modelului v0.1 pe dump (2026-11-20, detalii in `analiza-chelt.md`,
   aduna in „Altele”; niciun grafic cu doua axe; fiecare grafic are tabelul cu valorile. Cititorul de xlsx scoate acum
   si randurile `Casa EUR`, `in this mth`, `t E`. Verificat: `tools/selftest.sh` (si pe fisierul real), `tools/e2e.sh`
   38 din 38, capturi cu date fictive pe lat, pe telefon si pe fundal inchis. Neverificat: atingerile pe un telefon real.
+- **2026-12-09 (luna „ca in Excel”)**: in tabul „Detaliu luna” din pagina de analiza exista vederea „Ca in Excel”:
+  aceleasi randuri si coloane ca in foaie (numar de rand, litera coloanei, categ / ce / valoare / yn / cheltuit / t/cat,
+  TOTAL, zona de solduri), formula la trecerea cu cursorul, doar citire. Lamurit cu utilizatorul: fisierul incarcat in
+  pagina de analiza ramane in browser si nu ajunge in portofel; importul istoricului in portofel si stergerea in bloc
+  nu exista inca.

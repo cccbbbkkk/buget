@@ -182,3 +182,18 @@ td.actions button { margin-right: 4px; }
 .filters label { font-size: 13px; color: var(--text-2); display: inline-flex; gap: 6px; align-items: center; }
 h2.section { margin: 28px 0 0; font-size: 15px; color: var(--text-2); font-weight: 600; }
 .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px 32px; }
+
+/* luna „ca in Excel” */
+table.legacy { font-size: 13px; width: auto; min-width: 100%; }
+table.legacy th, table.legacy td { border: 1px solid var(--line); padding: 3px 8px; position: static; }
+table.legacy .letters th { text-align: center; background: var(--page); font-weight: 400; }
+table.legacy .rownum { background: var(--page); color: var(--text-2); font-weight: 400; text-align: center; font-size: 11px; width: 1%; }
+table.legacy .cat { font-weight: 600; white-space: nowrap; }
+table.legacy .ce { min-width: 180px; }
+table.legacy tr.cat-start td { border-top: 2px solid var(--base); }
+table.legacy td.has-f { text-decoration: underline dotted; text-underline-offset: 3px; cursor: help; }
+table.legacy td.miss { background: var(--warning-bg); }
+table.legacy td.tcat { font-weight: 600; }
+table.legacy tr.total td, table.legacy tr.total th { border-top: 2px solid var(--text); font-weight: 600; }
+table.legacy tr.acc td { background: var(--page); }
+table.legacy tr.sum td { font-weight: 600; }

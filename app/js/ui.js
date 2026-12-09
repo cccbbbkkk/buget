@@ -2,7 +2,7 @@
 (function (B) {
   'use strict';
 
-  var state = { data: null, wb: null, name: '', tab: 'rezumat', month: 0, tipThreshold: 15, merchantFilter: '', chartYear: 'all', chartMonth: '' };
+  var state = { data: null, wb: null, name: '', tab: 'rezumat', month: 0, tipThreshold: 15, merchantFilter: '', chartYear: 'all', chartMonth: '', monthView: '', legacyCompact: false };
   var $ = function (id) { return document.getElementById(id); };
 
   // h('td', {class:'n'}, 'text', nod, ...) -> element
@@ -197,6 +197,59 @@
     }));
   }
 
+  // Luna asa cum arata in foaia de calcul: aceleasi randuri si coloane, cu zona de solduri dedesubt.
+  function legacyMonth(d, m) {
+    var X = B.xlsx, meta = d.meta, byRow = {};
+    d.lines.forEach(function (l) { if (l.month === m.index) byRow[l.row] = l; });
+    function colName(role) { return m.cols[role] ? X.indexToCol(m.cols[role]) : ''; }
+    function num(v) { return v === null || v === undefined || v === 0 ? '' : f2(v); }
+    function cell(v, cls, title) { return h('td', { class: cls || null, title: title || null }, v); }
+    var rows = [];
+    d.categories.forEach(function (c) {
+      for (var r = c.rowStart; r <= c.rowEnd; r++) {
+        var l = byRow[r], first = r === c.rowStart;
+        if (!l && !first && state.legacyCompact) continue;
+        rows.push(h('tr', { class: first ? 'cat-start' : null },
+          h('th', { class: 'rownum', scope: 'row' }, r),
+          cell(first ? c.name : '', 'cat'),
+          h('td', { class: 'ce' }, l ? l.label : '', l && l.comment ? h('span', { class: 'cmt', title: l.comment }, ' 💬') : null),
+          cell(l ? num(l.valoare) : '', 'n' + (l && l.formula ? ' has-f' : ''), l && l.formula ? '=' + l.formula : null),
+          cell(l && l.yn !== null ? l.yn : '', 'n'),
+          cell(l ? num(l.cheltuit) : '', 'n' + (l && l.missingSpent ? ' miss' : '')),
+          cell(first ? num(m.byCategory[c.index].cheltuit) : '', 'n tcat')));
+      }
+    });
+    rows.push(h('tr', { class: 'total' }, h('th', { class: 'rownum', scope: 'row' }, meta.totalRow), cell('TOTAL', 'cat'), cell('estimat', 'ce'),
+      cell(f2(m.estimat), 'n'), cell(''), cell(f2(m.cheltuit), 'n'), cell('')));
+    m.accounts.forEach(function (a) {
+      rows.push(h('tr', { class: 'acc' }, h('th', { class: 'rownum', scope: 'row' }, a.row), cell('', 'cat'), cell(a.label, 'ce'),
+        cell(num(a.start), 'n' + (a.formula ? ' has-f' : ''), a.formula ? '=' + a.formula : null), cell(''), cell(num(a.real), 'n'), cell('')));
+    });
+    function extra(label, v1, v2, v3) {
+      if (v1 === null && v2 === null && v3 === null) return;
+      rows.push(h('tr', { class: 'acc sum' }, h('th', { class: 'rownum', scope: 'row' }, ''), cell('', 'cat'), cell(label, 'ce'),
+        cell(v1 === null ? '' : v1, 'n'), cell(v2 === null ? '' : v2, 'n'), cell(v3 === null ? '' : v3, 'n'), cell('')));
+    }
+    var rc = m.recon, opt = function (v) { return v === null || v === undefined ? null : f2(v); };
+    extra('ar tre sa fie / ar ramane', opt(rc.arTrebui), opt(rc.arRamane), rc.arTrebui === null ? null : f2(rc.arTrebui - m.cheltuit));
+    extra('sunt', null, null, opt(rc.sunt));
+    extra('EUR / nu sunt', rc.curs === null ? null : rc.curs.toFixed(4), null, opt(rc.nuSunt));
+    extra('Casa EUR', opt(rc.cashEur), null, null);
+    extra('in this mth', opt(rc.savedEur), null, null);
+    extra('t E', opt(rc.netWorthEur), null, null);
+
+    return h('div', { class: 'card' },
+      h('div', { class: 'row' },
+        h('h2', { style: 'margin:0' }, m.label + ', ca in foaia de calcul'),
+        h('label', null, h('input', { type: 'checkbox', checked: state.legacyCompact, onchange: function (ev) { state.legacyCompact = ev.target.checked; render(); } }), ' ascunde randurile goale')),
+      h('p', { class: 'muted' }, 'Numerele din stanga sunt randurile din fisier, literele de sus coloanele lunii. Tine cursorul pe o suma subliniata ca sa vezi formula; 💬 = comentariu. Doar citire.'),
+      h('div', { class: 'scroll' }, h('table', { class: 'legacy' },
+        h('thead', null,
+          h('tr', { class: 'letters' }, h('th', null, ''), h('th', null, 'A'), h('th', null, colName('ce')), h('th', null, colName('valoare')), h('th', null, colName('yn')), h('th', null, colName('cheltuit')), h('th', null, colName('tcat'))),
+          h('tr', null, h('th', { class: 'rownum' }, meta.headerRow), h('th', null, 'categ'), h('th', null, 'ce'), h('th', { class: 'n' }, 'valoare'), h('th', { class: 'n' }, 'yn'), h('th', { class: 'n' }, 'cheltuit'), h('th', { class: 'n' }, 't/cat'))),
+        h('tbody', null, rows))));
+  }
+
   VIEWS.luna = function (d) {
     var m = d.months[state.month];
     var lines = d.lines.filter(function (l) { return l.month === m.index; });
@@ -212,6 +265,12 @@
         tile('Venituri incasate', f0(m.incomeReceived) + ' lei', m.incomeExpected !== m.incomeReceived ? 'asteptate ' + f0(m.incomeExpected) : null),
         tile('Ar ramane', f0(m.recon.arRamane) + ' lei', 'sold real ' + f0(m.recon.sunt) + (m.recon.nuSunt !== null ? ', diferenta ' + f0(m.recon.nuSunt) : ''))))];
 
+    out[0].insertBefore(h('div', { class: 'tabs', style: 'margin:0 0 12px' },
+      [['', 'Pe categorii'], ['excel', 'Ca in Excel']].map(function (v) {
+        return h('button', { type: 'button', 'aria-pressed': state.monthView === v[0] ? 'true' : 'false', 'aria-selected': state.monthView === v[0] ? 'true' : 'false',
+          onclick: function () { state.monthView = v[0]; render(); } }, v[1]);
+      })), out[0].firstChild);
+    if (state.monthView === 'excel') { out.push(legacyMonth(d, m)); return out; }
     d.categories.forEach(function (c) {
       var ls = lines.filter(function (l) { return l.category === c.index && (l.valoare !== 0 || l.cheltuit !== 0); });
       if (!ls.length) return;
@@ -577,6 +636,7 @@
       loadDemo(false);
       if (params.get('an')) state.chartYear = params.get('an');
       if (params.get('luna')) state.chartMonth = params.get('luna');
+      if (params.has('excel')) state.monthView = 'excel';
       if (VIEWS[params.get('tab')]) { state.tab = params.get('tab'); render(); }
       return;
     }
