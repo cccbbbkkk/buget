@@ -45,7 +45,7 @@
 
     var MONTHS = 18, firstSerial = 45658; // 1 ian 2025
     var prevReal = accounts.map(function () { return money(200, 3000); });
-    var prevCol = null;
+    var prevCol = null, prevCasa = 0, depEur = 4000;
     for (var m = 0; m < MONTHS; m++) {
       var c0 = 2 + m * 5, cCe = c0, cVal = c0 + 1, cYn = c0 + 2, cSp = c0 + 3, cT = c0 + 4;
       var L = X.indexToCol;
@@ -119,6 +119,15 @@
       set(sumRow, cSp, Math.round((should - spent) * 100) / 100, L(cVal) + sumRow + '-' + L(cSp) + totalRow);
       if (!current) set(sumRow + 1, cSp, Math.round(realSum * 100) / 100, 'SUM(' + L(cSp) + accStart + ':' + L(cSp) + (sumRow - 2) + ')');
       set(sumRow + 2, cCe, 'EUR'); set(sumRow + 2, cVal, 5.0);
+      if (!current) { // bani in conturi, economisit in luna, depozite si averea totala, in EUR
+        var casa = Math.round(realSum / 5 * 100) / 100;
+        if (m % 3 === 1) depEur += 300;
+        set(sumRow + 3, cCe, 'Casa EUR'); set(sumRow + 3, cVal, casa);
+        set(sumRow + 4, cCe, 'in this mth'); set(sumRow + 4, cVal, Math.round((casa - prevCasa) * 100) / 100);
+        set(sumRow + 6, cCe, 'dep e'); set(sumRow + 6, cVal, depEur);
+        set(sumRow + 8, cCe, 't E'); set(sumRow + 8, cVal, Math.round((casa + depEur) * 100) / 100);
+        prevCasa = casa;
+      }
       prevCol = c0;
     }
 

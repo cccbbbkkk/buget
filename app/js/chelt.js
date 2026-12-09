@@ -190,7 +190,7 @@
 
     months.forEach(function (m) {
       m.accounts = []; m.incomes = [];
-      m.recon = { arTrebui: null, arRamane: null, sunt: null, nuSunt: null, curs: null };
+      m.recon = { arTrebui: null, arRamane: null, sunt: null, nuSunt: null, curs: null, cashEur: null, savedEur: null, netWorthEur: null };
       var sumRow = m.sumRow || commonSumRow;
       if (!sumRow) return;
       for (var row = totalRow + 1; row < sumRow; row++) {
@@ -246,6 +246,14 @@
       }
       for (row = sumRow; row <= sumRow + 8; row++) {
         if (text(cell(row, m.cols.ce)).toUpperCase() === 'EUR') { m.recon.curs = num(cell(row, m.cols.valoare)); break; }
+      }
+      // Randurile de sub curs: bani in conturi, economisit in luna si averea totala, toate in EUR.
+      for (row = sumRow; row <= sumRow + 20; row++) {
+        var tag = text(cell(row, m.cols.ce)).toLowerCase(), tv = num(cell(row, m.cols.valoare));
+        if (tv === null) continue;
+        if (tag === 'casa eur') m.recon.cashEur = tv;
+        else if (tag === 'in this mth') m.recon.savedEur = tv;
+        else if (tag === 't e') m.recon.netWorthEur = tv;
       }
       if (m.recon.sunt !== null && m.recon.arTrebui !== null && m.cols.cheltuit) {
         m.recon.nuSunt = round2(m.recon.arTrebui - m.cheltuit - m.recon.sunt);

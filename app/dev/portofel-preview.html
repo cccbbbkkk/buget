@@ -41,7 +41,7 @@
       };
       function query(table) {
         var q = { then: function (ok) { return Promise.resolve({ data: data[table] || [], error: null }).then(ok); } };
-        ['select', 'eq', 'is', 'in', 'order', 'limit', 'insert', 'update', 'delete', 'single'].forEach(function (m) { q[m] = function () { return q; }; });
+        ['select', 'eq', 'gte', 'is', 'in', 'order', 'limit', 'insert', 'update', 'delete', 'single'].forEach(function (m) { q[m] = function () { return q; }; });
         return q;
       }
       window.supabase = { createClient: function () {
@@ -57,6 +57,7 @@
       window.Buget = { config: { supabaseUrl: 'x', supabaseKey: 'x' } };
     })();
   </script>
+  <script src="../js/charts.js"></script>
   <script src="../js/portofel.js"></script>
   <script>
     if (new URLSearchParams(location.search).has('edit')) {

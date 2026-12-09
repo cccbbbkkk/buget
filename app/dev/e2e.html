@@ -104,6 +104,10 @@
         must(await db.from('transaction_tags').delete().eq('transaction_id', id1).in('tag_id', [tag.id]), 'scoatere eticheta');
         var links = must(await db.from('transaction_tags').select('tag_id').eq('transaction_id', id1), 'legaturi');
         check('eticheta se poate scoate de pe cheltuiala', links.length === 0, links.length);
+        var monthRows = must(await db.from('transactions').select('kind, date, amount, tip, account_id, category_id, transaction_tags (tag_id)')
+          .eq('wallet_id', wallet).is('deleted_at', null).eq('kind', 'expense').gte('date', day(0).slice(0, 7) + '-01').limit(5000), 'cheltuielile lunii');
+        check('interogarea pentru grafice aduce cheltuielile lunii curente',
+          monthRows.filter(function (r) { return r.account_id === acc.id && Number(r.amount) === 200 && Number(r.tip) === 5; }).length === 1, monthRows.length);
 
         // 8b. venituri si transferuri
         var incomeCats = cats.filter(function (c) { return c.kind === 'income'; });

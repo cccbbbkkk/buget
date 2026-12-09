@@ -2,7 +2,7 @@
 (function (B) {
   'use strict';
 
-  var state = { data: null, wb: null, name: '', tab: 'rezumat', month: 0, tipThreshold: 15, merchantFilter: '' };
+  var state = { data: null, wb: null, name: '', tab: 'rezumat', month: 0, tipThreshold: 15, merchantFilter: '', chartYear: 'all', chartMonth: '' };
   var $ = function (id) { return document.getElementById(id); };
 
   // h('td', {class:'n'}, 'text', nod, ...) -> element
@@ -83,7 +83,7 @@
 
   // ---------- taburi ----------
   var TABS = [
-    ['rezumat', 'Rezumat'], ['luni', 'Pe luni'], ['luna', 'Detaliu luna'], ['comercianti', 'Comercianti'],
+    ['rezumat', 'Rezumat'], ['grafice', 'Grafice'], ['luni', 'Pe luni'], ['luna', 'Detaliu luna'], ['comercianti', 'Comercianti'],
     ['venituri', 'Venituri si solduri'], ['verificari', 'Verificari']
   ];
   function render() {
@@ -120,7 +120,7 @@
         root.appendChild(svg('text', { class: 'axis', x: x + bw / 2, y: H - 6, 'text-anchor': i === 0 ? 'start' : 'middle' }, m.key.slice(0, 4)));
       }
       var mark = svg('rect', { class: 'mark' + (val ? '' : ' empty'), x: x + gap / 2, y: top + ph - Math.max(bh, 1), width: Math.max(bw - gap, 1), height: Math.max(bh, 1), rx: Math.min(4, (bw - gap) / 2) });
-      var hit = svg('rect', { class: 'hit', x: x, y: top, width: bw, height: ph, tabindex: 0, 'aria-label': m.label + ': ' + f0(valueOf(m)) + ' lei' });
+      var hit = svg('rect', { class: 'hit click', x: x, y: top, width: bw, height: ph, tabindex: 0, 'aria-label': m.label + ': ' + f0(valueOf(m)) + ' lei' });
       function show(ev) {
         tip.textContent = m.label + ': ' + f0(valueOf(m)) + ' lei';
         tip.hidden = false; mark.classList.add('hover');
@@ -290,6 +290,220 @@
         { t: 'Ar trebui sa fie', n: 1 }, { t: 'Sold real', n: 1 }, { t: 'Diferenta', n: 1 }, { t: 'Curs EUR', n: 1 }], rows));
   };
 
+  // ---------- grafice ----------
+  var MONTHS_SHORT = ['ian', 'feb', 'mar', 'apr', 'mai', 'iun', 'iul', 'aug', 'sep', 'oct', 'noi', 'dec'];
+  var PLATFORM_ALIAS = { glov: 'glovo', fresh: 'freshful' };
+
+  function chartCard(title, sub) {
+    return h('div', { class: 'card' }, h('h2', null, title), sub ? h('p', { class: 'muted' }, sub) : null, Array.prototype.slice.call(arguments, 2));
+  }
+
+  VIEWS.grafice = function (d) {
+    var C = B.charts;
+    var lastUsed = -1;
+    d.months.forEach(function (m) { if (m.cheltuit !== 0) lastUsed = m.index; });
+    var live = d.months.filter(function (m) { return m.index <= lastUsed; });
+    if (!live.length) return h('div', { class: 'card' }, h('p', { class: 'muted' }, 'Nu exista luni cu cheltuieli.'));
+    var years = [];
+    live.forEach(function (m) { var y = m.key.slice(0, 4); if (years.indexOf(y) < 0) years.push(y); });
+
+    // Filtrul: toata perioada, un an sau o luna dintr-un an. Toate graficele din prima parte folosesc aceeasi alegere.
+    if (state.chartYear !== 'all' && years.indexOf(state.chartYear) < 0) state.chartYear = 'all';
+    var year = state.chartYear;
+    var yearMonths = year === 'all' ? live : live.filter(function (m) { return m.key.slice(0, 4) === year; });
+    if (year === 'all' || !yearMonths.some(function (m) { return m.key.slice(5) === state.chartMonth; })) state.chartMonth = '';
+    var monthSel = state.chartMonth;
+    var scope = monthSel ? yearMonths.filter(function (m) { return m.key.slice(5) === monthSel; }) : yearMonths;
+    var scopeName = monthSel ? scope[0].label : year === 'all' ? 'toata perioada' : 'anul ' + year;
+    var inScope = {};
+    scope.forEach(function (m) { inScope[m.index] = true; });
+
+    // Coloanele: pe ani cand se vede toata perioada, pe luni cand e ales un an.
+    var byYear = year === 'all';
+    var buckets = byYear
+      ? years.map(function (y) { return { label: y, name: 'anul ' + y, months: live.filter(function (m) { return m.key.slice(0, 4) === y; }), year: y }; })
+      : yearMonths.map(function (m) { return { label: m.label.slice(0, 3), name: m.label, months: [m], month: m }; });
+    var per = byYear ? 'pe ani' : 'pe luni, ' + year;
+    function openBucket(i) {
+      if (buckets[i].month) openMonth(buckets[i].month.index);
+      else { state.chartYear = buckets[i].year; render(); }
+    }
+    var clickHint = byYear ? ' Atinge un an ca sa-l vezi pe luni.' : ' Atinge o luna pentru detalii.';
+
+    // Culoarea tine de categorie, dupa locul ei pe toata perioada; nu se schimba cand schimbi filtrul.
+    var cats = d.categories.filter(function (c) { return !c.transfer; }).map(function (c) {
+      return { c: c, total: sum(live, function (m) { return m.byCategory[c.index].cheltuit; }) };
+    }).sort(function (a, b) { return b.total - a.total; });
+    var main = cats.slice(0, 7), rest = cats.slice(7);
+    main.forEach(function (x, i) { x.color = C.COLORS[i]; });
+    function catSum(x, months) { return sum(months, function (m) { return m.byCategory[x.c.index].cheltuit; }); }
+    function restSum(months) { return sum(rest, function (x) { return Math.max(0, catSum(x, months)); }); }
+
+    var spent = sum(scope, function (m) { return m.cheltuitFaraTransferuri; });
+    var income = sum(scope, function (m) { return m.incomeReceived; });
+    var tips = sum(scope, function (m) { return m.tips; });
+
+    // 1. inel pe categorii: feliile sub 3% se aduna in „Altele”
+    var slices = [], other = restSum(scope);
+    main.forEach(function (x) {
+      var v = catSum(x, scope);
+      if (v <= 0) return;
+      if (v < spent * 0.03) other += v; else slices.push({ name: x.c.name, value: v, color: x.color });
+    });
+    if (other > 0) slices.push({ name: 'Altele', value: other, color: C.OTHER });
+
+    // 2. categorii pe coloane
+    var catSeries = main.map(function (x) {
+      return { name: x.c.name, color: x.color, values: buckets.map(function (b) { return Math.max(0, catSum(x, b.months)); }) };
+    });
+    if (rest.length) catSeries.push({ name: 'Altele', color: C.OTHER, values: buckets.map(function (b) { return restSum(b.months); }) });
+    catSeries = catSeries.filter(function (x) { return x.values.some(function (v) { return v > 0; }); });
+
+    // 3. venituri fata de cheltuieli
+    var incomeVals = buckets.map(function (b) { return sum(b.months, function (m) { return m.incomeReceived; }); });
+    var spentVals = buckets.map(function (b) { return sum(b.months, function (m) { return m.cheltuitFaraTransferuri; }); });
+    var savedVals = buckets.map(function (b, i) { return incomeVals[i] - spentVals[i]; });
+    var flowSeries = [{ name: 'Venituri', color: C.COLORS[2], values: incomeVals }, { name: 'Cheltuieli', color: C.COLORS[0], values: spentVals }];
+
+    // 4. comercianti din perioada aleasa
+    var merchantMap = {};
+    d.lines.forEach(function (l) {
+      if (!inScope[l.month] || !l.merchant || d.categories[l.category].transfer || l.cheltuit === 0) return;
+      var e = merchantMap[l.merchant] || (merchantMap[l.merchant] = { name: l.merchant, value: 0, months: {} });
+      e.value += l.cheltuit; e.months[l.month] = 1;
+    });
+    var merchants = Object.keys(merchantMap).map(function (k) {
+      var e = merchantMap[k], n = Object.keys(e.months).length;
+      return { name: e.name, value: e.value, sub: n + (n === 1 ? ' luna' : ' luni') + ', in medie ' + f0(e.value / n) + ' lei pe luna' };
+    }).sort(function (a, b) { return b.value - a.value; }).slice(0, 12);
+
+    // 5. bacsis pe platforma (culoarea tine de platforma, dupa totalul pe toata perioada)
+    var platformTotals = {}, tipByMonth = {};
+    d.lines.forEach(function (l) {
+      if (!l.tip || l.month > lastUsed) return;
+      var p = PLATFORM_ALIAS[l.merchant] || l.merchant;
+      platformTotals[p] = (platformTotals[p] || 0) + l.tip;
+      (tipByMonth[l.month] || (tipByMonth[l.month] = {}))[p] = ((tipByMonth[l.month] || {})[p] || 0) + l.tip;
+    });
+    var platforms = Object.keys(platformTotals).sort(function (a, b) { return platformTotals[b] - platformTotals[a]; }).slice(0, 8);
+    var tipSeries = platforms.map(function (p, i) {
+      return { name: p, color: C.COLORS[i], values: buckets.map(function (b) { return sum(b.months, function (m) { return (tipByMonth[m.index] || {})[p]; }); }) };
+    }).filter(function (x) { return x.values.some(function (v) { return v > 0; }); });
+
+    // 6. averea in EUR, pe toata perioada
+    var worth = live.map(function (m) { return m.recon.netWorthEur; }), cash = live.map(function (m) { return m.recon.cashEur; });
+    var hasWorth = worth.some(function (v) { return v !== null; }), hasCash = cash.some(function (v) { return v !== null; });
+    var wealthSeries = [];
+    if (hasWorth) wealthSeries.push({ name: 'Avere totala', color: C.COLORS[0], values: worth });
+    if (hasCash) wealthSeries.push({ name: 'Bani in conturi', color: C.COLORS[1], values: cash });
+    var januaries = [];
+    live.forEach(function (m, i) { if (i === 0 || m.key.slice(5) === '01') januaries.push(i); });
+    if (januaries.length > 1 && januaries[1] - januaries[0] < 4) januaries.shift();
+
+    // 7. an peste an si harta termica: aceeasi luna, in ani diferiti
+    var grid = years.map(function (y) {
+      return MONTHS_SHORT.map(function (_, j) {
+        var m = live.filter(function (x) { return x.key === y + '-' + ('0' + (j + 1)).slice(-2); })[0];
+        return m && m.cheltuit !== 0 ? { v: m.cheltuitFaraTransferuri, m: m } : null;
+      });
+    });
+    function gridVals(i) { return grid[i].map(function (x) { return x ? x.v : null; }); }
+    var focus = byYear ? years[years.length - 1] : year, fi = years.indexOf(focus);
+    var yoySeries = years.map(function (y, i) {
+      return { name: y, values: gridVals(i), muted: i !== fi && i !== fi - 1, color: i === fi ? C.COLORS[0] : C.COLORS[1] };
+    });
+
+    function unitTable(first, series, withTotal) {
+      return C.tableView([first].concat(series.map(function (x) { return x.name; })).concat(withTotal ? ['Total'] : []),
+        buckets.map(function (b, i) {
+          var row = [b.name].concat(series.map(function (x) { return x.values[i] || 0; }));
+          if (withTotal) row.push(sum(series, function (x) { return x.values[i]; }));
+          return row;
+        }));
+    }
+
+    var filters = h('div', { class: 'card filters' },
+      h('label', null, 'Perioada',
+        h('select', { onchange: function (ev) { state.chartYear = ev.target.value; state.chartMonth = ''; render(); } },
+          h('option', { value: 'all', selected: byYear }, 'Toata perioada'),
+          years.slice().reverse().map(function (y) { return h('option', { value: y, selected: y === year }, y); }))),
+      h('label', null, 'Luna',
+        h('select', { disabled: byYear, onchange: function (ev) { state.chartMonth = ev.target.value; render(); } },
+          h('option', { value: '', selected: !monthSel }, byYear ? 'alege intai un an' : 'Tot anul'),
+          byYear ? null : yearMonths.map(function (m) { return h('option', { value: m.key.slice(5), selected: m.key.slice(5) === monthSel }, m.label); }))),
+      h('span', { class: 'muted' }, 'Sume in lei, fara transferuri.'));
+
+    return [
+      filters,
+      h('div', { class: 'card' }, h('div', { class: 'tiles' },
+        tile('Cheltuieli', f0(spent) + ' lei', scopeName),
+        tile('Venituri incasate', f0(income) + ' lei', scopeName),
+        tile(income - spent >= 0 ? 'Ramas din venituri' : 'Cheltuit peste venituri', f0(Math.abs(income - spent)) + ' lei', 'venituri minus cheltuieli'),
+        tile('Bacsis', f0(tips) + ' lei', spent ? C.pct(tips, spent) + ' din cheltuieli' : null))),
+
+      chartCard('Pe ce s-au dus banii', 'Cheltuieli pe categorii, ' + scopeName + '.',
+        C.donut({ title: 'Cheltuieli pe categorii, ' + scopeName, items: slices, unit: 'lei', centerLabel: 'cheltuit' })),
+
+      chartCard('Categorii ' + per, 'Aceleasi culori ca in inel.' + clickHint,
+        C.legend(catSeries),
+        C.columns({ title: 'Cheltuieli pe categorii, ' + per, labels: buckets.map(function (b) { return b.label; }), series: catSeries, mode: 'stacked', unit: 'lei',
+          tipTitle: function (i) { return buckets[i].name; }, onClick: openBucket }),
+        unitTable(byYear ? 'An' : 'Luna', catSeries, true)),
+
+      chartCard('Venituri si cheltuieli ' + per, 'Veniturile sunt cele incasate, deduse din formulele soldurilor.',
+        C.legend(flowSeries),
+        C.columns({ title: 'Venituri si cheltuieli, ' + per, labels: buckets.map(function (b) { return b.label; }), series: flowSeries, mode: 'grouped', unit: 'lei',
+          tipTitle: function (i) { return buckets[i].name; }, onClick: openBucket }),
+        h('h3', null, 'Ce a ramas din venituri'),
+        h('p', { class: 'muted' }, 'Venituri minus cheltuieli. Sub zero inseamna ca s-a cheltuit mai mult decat a intrat.'),
+        C.legend([{ name: 'a ramas', color: C.COLORS[0] }, { name: 'peste venituri', color: C.COLORS[7] }]),
+        C.columns({ title: 'Venituri minus cheltuieli, ' + per, labels: buckets.map(function (b) { return b.label; }), mode: 'grouped', unit: 'lei', height: 180,
+          series: [{ name: 'Venituri minus cheltuieli', values: savedVals, colorOf: function (v) { return v < 0 ? C.COLORS[7] : C.COLORS[0]; } }],
+          tipTitle: function (i) { return buckets[i].name; }, onClick: openBucket }),
+        unitTable(byYear ? 'An' : 'Luna', flowSeries.concat([{ name: 'Diferenta', values: savedVals }]), false)),
+
+      chartCard('Unde s-a cheltuit cel mai mult', 'Primii ' + merchants.length + ' comercianti, ' + scopeName + '. Lista completa este in „Comercianti”.',
+        C.hbars({ items: merchants, unit: 'lei' })),
+
+      chartCard('Bacsis pe platforma, ' + per, 'Bacsisul este dedus din formule: un termen mic (cel mult ' + d.meta.tipThreshold + ' lei) dupa o comanda la o platforma de livrare.',
+        tipSeries.length
+          ? [C.legend(tipSeries),
+            C.columns({ title: 'Bacsis pe platforma, ' + per, labels: buckets.map(function (b) { return b.label; }), series: tipSeries, mode: 'stacked', unit: 'lei', height: 200,
+              tipTitle: function (i) { return buckets[i].name; } }),
+            unitTable(byYear ? 'An' : 'Luna', tipSeries, true)]
+          : h('p', { class: 'muted' }, 'Niciun bacsis gasit in ' + scopeName + '.')),
+
+      h('h2', { class: 'section' }, 'Toata perioada (nu depinde de filtrul de sus)'),
+
+      chartCard('Evolutia averii', 'In EUR, luna de luna, asa cum este calculata in fisier.',
+        wealthSeries.length
+          ? [C.legend(wealthSeries.map(function (x) {
+            var last = x.values.filter(function (v) { return v !== null; }).pop();
+            return { name: x.name, color: x.color, value: f0(last) + ' EUR' };
+          })),
+          C.lines({ title: 'Evolutia averii in EUR', labels: live.map(function (m) { return m.key.slice(0, 4); }), ticks: januaries, series: wealthSeries, unit: 'EUR',
+            tipTitle: function (i) { return live[i].label; } }),
+          C.tableView(['Luna'].concat(wealthSeries.map(function (x) { return x.name + ' (EUR)'; })), live.map(function (m, i) {
+            return [m.label].concat(wealthSeries.map(function (x) { return x.values[i] === null ? '-' : x.values[i]; }));
+          }))]
+          : h('p', { class: 'muted' }, 'Fisierul nu are randurile „t E” sau „Casa EUR” sub zona de solduri.')),
+
+      chartCard('An peste an', 'Cheltuielile fiecarei luni din ' + focus + (fi > 0 ? ' fata de ' + years[fi - 1] : '') +
+        (yoySeries.some(function (x) { return x.muted; }) ? '; ceilalti ani sunt liniile gri.' : '.') + ' Anul se alege din filtrul de sus.',
+        C.legend(yoySeries.filter(function (x) { return !x.muted; }).reverse().concat(yoySeries.some(function (x) { return x.muted; }) ? [{ name: 'alti ani', color: C.OTHER }] : [])),
+        C.lines({ title: 'Cheltuieli pe luna, an peste an', labels: MONTHS_SHORT, series: yoySeries, unit: 'lei' }),
+        C.tableView(['Luna'].concat(years), MONTHS_SHORT.map(function (name, j) {
+          return [name].concat(years.map(function (_, i) { return grid[i][j] ? grid[i][j].v : '-'; }));
+        }))),
+
+      chartCard('Toate lunile dintr-o privire', 'Un patratel pe luna: cu cat e mai plin, cu atat s-a cheltuit mai mult. Atinge unul pentru detalii.',
+        C.heatmap({ title: 'Cheltuieli pe luna si an', rows: years, cols: MONTHS_SHORT, unit: 'lei',
+          values: years.map(function (_, i) { return gridVals(i); }),
+          tipTitle: function (i, j) { return MONTHS_SHORT[j] + ' ' + years[i]; },
+          onClick: function (i, j) { openMonth(grid[i][j].m.index); } }))
+    ];
+  };
+
   function lineList(d, title, lines, extra) {
     return h('details', null,
       h('summary', null, title + ': ', h('strong', null, lines.length)),
@@ -348,10 +562,21 @@
     ['dragleave', 'drop'].forEach(function (n) { drop.addEventListener(n, function (ev) { ev.preventDefault(); drop.classList.remove('over'); }); });
     drop.addEventListener('drop', function (ev) { readFile(ev.dataTransfer.files[0]); });
 
-    // index.html?demo deschide direct datele demonstrative; &tab=luni alege tabul.
+    // Graficele isi iau latimea de la fereastra: se redeseneaza cand aceasta se schimba (de exemplu la rotirea telefonului).
+    var resizeTimer = null, lastWidth = window.innerWidth;
+    window.addEventListener('resize', function () {
+      if (window.innerWidth === lastWidth) return;
+      lastWidth = window.innerWidth;
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(function () { if (state.data && (state.tab === 'grafice' || state.tab === 'rezumat')) render(); }, 200);
+    });
+
+    // index.html?demo deschide direct datele demonstrative; &tab=grafice alege tabul, &an=2025 si &luna=07 filtrul graficelor.
     var params = new URLSearchParams(location.search);
     if (params.has('demo')) {
       loadDemo(false);
+      if (params.get('an')) state.chartYear = params.get('an');
+      if (params.get('luna')) state.chartMonth = params.get('luna');
       if (VIEWS[params.get('tab')]) { state.tab = params.get('tab'); render(); }
       return;
     }
@@ -362,6 +587,6 @@
     });
   }
 
-  B.app = { state: state, loadBuffer: loadBuffer, loadDemo: loadDemo, reset: reset };
+  B.app = { state: state, loadBuffer: loadBuffer, loadDemo: loadDemo, reset: reset, views: VIEWS };
   if (document.getElementById('start')) init();
 })(window.Buget = window.Buget || {});

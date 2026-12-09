@@ -140,3 +140,11 @@ Din validarea modelului v0.1 pe dump (2026-11-20, detalii in `analiza-chelt.md`,
   transferurile; categorii de venit de pornire dupa propunerea A4 + Vanzari, Investitii, editabile ulterior); formularul
   din `app/portofel.html` are trei feluri de miscare: cheltuiala, venit, transfer. Migrarea a fost rulata de
   utilizator; `tools/e2e.sh` (extins cu venituri, transferuri, cumparare de valuta si refuzuri) trece 37 din 37.
+- **2026-12-09 (grafice, G2)**: la cererea utilizatorului, graficele au trecut inaintea invitarii altor membri.
+  `app/js/charts.js` deseneaza fara biblioteci: inel, coloane stivuite / alaturate, linii, bare orizontale, harta
+  termica. Tab nou „Grafice” in pagina de analiza (filtru: toata perioada / an / luna) si card „Grafice” in portofel
+  (bani pe conturi pe fiecare moneda, cheltuielile lunii pe categorii si pe etichete). Reguli alese: culoarea tine de
+  categorie, nu de loc in clasament (primele 7 dupa totalul pe toata perioada, restul „Altele”); feliile sub 3% se
+  aduna in „Altele”; niciun grafic cu doua axe; fiecare grafic are tabelul cu valorile. Cititorul de xlsx scoate acum
+  si randurile `Casa EUR`, `in this mth`, `t E`. Verificat: `tools/selftest.sh` (si pe fisierul real), `tools/e2e.sh`
+  38 din 38, capturi cu date fictive pe lat, pe telefon si pe fundal inchis. Neverificat: atingerile pe un telefon real.

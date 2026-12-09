@@ -6,7 +6,7 @@
   var db = window.supabase.createClient(B.config.supabaseUrl, B.config.supabaseKey);
   var state = {
     user: null, wallet: null, member: null, members: [], accounts: [], balances: {}, categories: [], tags: [],
-    transactions: [], busy: false, editingAccount: null, // null = inchis, 'new' = cont nou, altfel id-ul contului
+    transactions: [], monthTx: [], busy: false, editingAccount: null, // null = inchis, 'new' = cont nou, altfel id-ul contului
     editingTx: null, // id-ul miscarii aflate in corectare
     formKind: 'expense', // felul ales in formular: expense / income / transfer
     draftTags: {} // etichetele bifate in formularul de cheltuiala
@@ -382,7 +382,68 @@
         : el('p', { class: 'muted' }, 'Nicio miscare inca. Adauga prima mai sus.'));
   }
 
-  function viewMain() { return [entryCard(), accountsCard(), listCard()]; }
+  // ---------------------------------------------------------------- grafice
+  // Cum se impart banii pe conturi (cate un inel pe moneda) si cheltuielile lunii curente pe categorii si pe etichete.
+  function chartsCard() {
+    var C = B.charts;
+    if (!C) return null;
+    var parts = [], currencyOf = {};
+    state.accounts.forEach(function (a) { currencyOf[a.id] = a.currency; });
+
+    var byCurrency = {};
+    state.accounts.forEach(function (a, i) {
+      var bal = state.balances[a.id] || 0;
+      if (bal > 0) (byCurrency[a.currency] || (byCurrency[a.currency] = [])).push({ name: a.name, value: bal, i: i });
+    });
+    Object.keys(byCurrency).sort().forEach(function (cur) {
+      var list = byCurrency[cur];
+      if (list.length < 2) return; // un singur cont: numarul din tabel spune deja tot
+      list.sort(function (a, b) { return b.value - a.value; });
+      var items = list.slice(0, 7).map(function (x) { return { name: x.name, value: x.value, color: C.COLORS[x.i % 8] }; });
+      var rest = list.slice(7).reduce(function (t, x) { return t + x.value; }, 0);
+      if (list.length <= 8 && list.length > 7) { items.push({ name: list[7].name, value: list[7].value, color: C.COLORS[list[7].i % 8] }); rest = 0; }
+      if (rest > 0) items.push({ name: 'Alte conturi', value: rest, color: C.OTHER });
+      parts.push(el('div', null, el('h3', null, 'Unde sunt banii, ' + cur),
+        C.donut({ title: 'Solduri pe conturi, ' + cur, items: items, unit: cur, centerLabel: 'total' })));
+    });
+
+    // Cheltuielile lunii, in moneda in care s-a cheltuit cel mai des.
+    var month = today().slice(0, 7), counts = {};
+    var expenses = state.monthTx.filter(function (t) { return t.kind === 'expense' && t.date.slice(0, 7) === month; });
+    expenses.forEach(function (t) { var c = currencyOf[t.account_id] || 'RON'; counts[c] = (counts[c] || 0) + 1; });
+    var cur = Object.keys(counts).sort(function (a, b) { return counts[b] - counts[a]; })[0];
+    if (cur) {
+      var perCat = {}, perTag = {}, expenseCats = state.categories.filter(function (c) { return c.kind === 'expense'; });
+      expenses.forEach(function (t) {
+        if ((currencyOf[t.account_id] || 'RON') !== cur) return;
+        var v = Number(t.amount) + Number(t.tip);
+        perCat[t.category_id] = (perCat[t.category_id] || 0) + v;
+        (t.transaction_tags || []).forEach(function (x) { perTag[x.tag_id] = (perTag[x.tag_id] || 0) + v; });
+      });
+      var catItems = [], other = 0;
+      expenseCats.forEach(function (c, i) {
+        if (!(perCat[c.id] > 0)) return;
+        if (i < 7) catItems.push({ name: c.name, value: perCat[c.id], color: C.COLORS[i] }); else other += perCat[c.id];
+      });
+      if (other > 0) catItems.push({ name: 'Altele', value: other, color: C.OTHER });
+      if (catItems.length) {
+        parts.push(el('div', null, el('h3', null, 'Cheltuieli luna aceasta, pe categorii'),
+          C.donut({ title: 'Cheltuieli luna aceasta pe categorii, ' + cur, items: catItems, unit: cur, centerLabel: 'cheltuit' })));
+      }
+      var tagItems = state.tags.filter(function (t) { return perTag[t.id] > 0; })
+        .map(function (t) { return { name: t.name, value: perTag[t.id] }; }).sort(function (a, b) { return b.value - a.value; });
+      if (tagItems.length) {
+        parts.push(el('div', null, el('h3', null, 'Cheltuieli luna aceasta, pe etichete'),
+          el('p', { class: 'muted' }, 'O cheltuiala cu doua etichete apare la amandoua, deci barele nu se aduna la total.'),
+          C.hbars({ items: tagItems, unit: cur })));
+      }
+    }
+    if (!parts.length) return null;
+    return el('section', { class: 'card', id: 'grafice' }, el('h2', null, 'Grafice'),
+      el('p', { class: 'muted' }, 'Cheltuielile includ bacsisul. Transferurile intre conturi nu sunt cheltuieli.'), el('div', { class: 'two' }, parts));
+  }
+
+  function viewMain() { return [entryCard(), accountsCard(), chartsCard(), listCard()]; }
 
   // ---------------------------------------------------------------- date
   async function loadData() {
@@ -395,7 +456,10 @@
       db.from('categories').select('id, name, kind, active').eq('wallet_id', w).order('sort_order'),
       db.from('tags').select('id, name, active').eq('wallet_id', w).order('name'),
       db.from('transactions').select('id, kind, date, amount, tip, merchant, note, account_id, to_account_id, to_amount, category_id, created_at, transaction_tags (tag_id)')
-        .eq('wallet_id', w).is('deleted_at', null).order('date', { ascending: false }).order('created_at', { ascending: false }).limit(50)
+        .eq('wallet_id', w).is('deleted_at', null).order('date', { ascending: false }).order('created_at', { ascending: false }).limit(50),
+      // cheltuielile lunii curente, pentru grafice (lista de mai sus se opreste la 50 de miscari)
+      db.from('transactions').select('kind, date, amount, tip, account_id, category_id, transaction_tags (tag_id)')
+        .eq('wallet_id', w).is('deleted_at', null).eq('kind', 'expense').gte('date', today().slice(0, 7) + '-01').limit(5000)
     ]);
     results.forEach(function (r) { if (r.error) throw r.error; });
     state.members = results[0].data;
@@ -405,6 +469,7 @@
     state.categories = results[3].data;
     state.tags = results[4].data;
     state.transactions = results[5].data;
+    state.monthTx = results[6].data;
   }
 
   async function load() {

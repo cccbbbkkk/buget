@@ -17,6 +17,7 @@ browser** si arata ce a inteles din el. Fisierul nu este trimis nicaieri.
 | Tab | Continut |
 |---|---|
 | Rezumat | perioada, total si medie, venituri, transferuri, bacsis; grafic pe luni; total pe categorii |
+| Grafice | filtru pe perioada / an / luna; inel pe categorii, categorii pe ani sau luni, venituri fata de cheltuieli, top comercianti, bacsis pe platforma; pe toata perioada: evolutia averii in EUR, an peste an, harta termica a lunilor. Fiecare grafic are si tabelul cu valorile |
 | Pe luni | estimat, cheltuit, venituri, „ar ramane”, sold real si verificarea totalului pentru fiecare luna |
 | Detaliu luna | liniile lunii pe categorii, cu termenii formulei (bacsisul marcat), conturile si veniturile detectate |
 | Comercianti | total, numar de luni, medie si bacsis pe comerciant; pragul de bacsis se poate schimba |
@@ -43,6 +44,7 @@ Daca ceva nu este recunoscut, tabul „Verificari” spune ce lipseste.
 | `js/chelt.js` | recunoaste structura si construieste setul de date |
 | `js/demo.js` | date demonstrative fictive, in aceeasi forma ca foaia reala |
 | `js/store.js` | pastrarea locala a ultimului fisier |
+| `js/charts.js` | graficele (SVG, fara biblioteci), folosite si de portofel; culorile sunt variabilele `--s1..--s8` din `css/app.css` |
 | `js/ui.js` | interfata |
 | `dev/selftest.html` | autotest |
 

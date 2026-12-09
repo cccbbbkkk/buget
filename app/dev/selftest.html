@@ -3,16 +3,20 @@
 <head>
   <meta charset="utf-8">
   <title>Buget - autotest</title>
+  <link rel="stylesheet" href="../css/app.css">
 </head>
 <body>
   <!-- Autotest: verifica cititorul pe datele demonstrative si, optional, pe un fisier local (?f=cale/relativa.xlsx).
        Pentru ?f= browserul trebuie pornit cu acces la fisiere locale; vezi app/README.md. Afiseaza doar numaratori. -->
   <pre id="out">ruleaza...</pre>
+  <main id="show"></main>
   <script src="../js/zip.js"></script>
   <script src="../js/xlsx.js"></script>
   <script src="../js/formula.js"></script>
   <script src="../js/chelt.js"></script>
   <script src="../js/demo.js"></script>
+  <script src="../js/charts.js"></script>
+  <script src="../js/ui.js"></script>
   <script>
     (async function () {
       var B = window.Buget, log = [], failed = 0;
@@ -32,6 +36,32 @@
           liniiCuTermeni: d.lines.filter(function (l) { return l.terms && l.terms.length > 1; }).length,
           avertismente: d.warnings
         };
+      }
+      // Graficele: se deseneaza pentru toata perioada, pentru fiecare an si pentru o luna, fara valori stricate.
+      function chartsCheck(name, d) {
+        var years = {}, drawn = 0, bad = [];
+        d.months.forEach(function (m) { if (m.cheltuit !== 0) years[m.key.slice(0, 4)] = m.key.slice(5); });
+        var picks = [['all', '']].concat(Object.keys(years).map(function (y) { return [y, '']; }));
+        var lastYear = Object.keys(years).pop();
+        picks.push([lastYear, years[lastYear]]);
+        picks.forEach(function (p) {
+          B.app.state.chartYear = p[0]; B.app.state.chartMonth = p[1];
+          var box = document.createElement('div');
+          [].concat(B.app.views.grafice(d)).forEach(function (n) { box.appendChild(n); });
+          drawn += box.querySelectorAll('svg').length;
+          if (/NaN|undefined|Infinity/.test(box.innerHTML)) bad.push(p.join('-'));
+          if (box.querySelectorAll('svg').length < 6) bad.push(p.join('-') + ' (prea putine grafice)');
+        });
+        check(name + ': grafice desenate fara valori stricate', bad.length === 0, bad.join(', ') || (picks.length + ' filtre, ' + drawn + ' desene'));
+      }
+      function showCharts(d) {
+        var p = new URLSearchParams(location.search);
+        if (!p.has('show')) return;
+        B.app.state.chartYear = p.get('show') || 'all'; B.app.state.chartMonth = p.get('luna') || '';
+        var box = document.getElementById('show');
+        box.textContent = '';
+        [].concat(B.app.views.grafice(d)).forEach(function (n) { box.appendChild(n); });
+        if (p.has('open')) box.querySelectorAll('details').forEach(function (x) { x.open = true; });
       }
       try {
         // 1. formule
@@ -58,6 +88,9 @@
         check('demo: plata partiala', s.platiPartiale === 1, String(s.platiPartiale));
         check('demo: sold real', s.luniCuSoldReal === 17, String(s.luniCuSoldReal));
         check('demo: fara avertismente', s.avertismente.length === 0, s.avertismente.join(' | '));
+        check('demo: averea in EUR citita', demo.months.filter(function (m) { return m.recon.netWorthEur !== null; }).length === 17);
+        chartsCheck('demo', demo);
+        showCharts(demo);
         log.push('demo: ' + JSON.stringify(s));
 
         // 3. fisier local, optional
@@ -75,6 +108,9 @@
               var m = d.months[i];
               return m.key + ' (estimat ' + (m.estimat - m.fileEstimat).toFixed(2) + ', cheltuit ' + (m.cheltuit - m.fileCheltuit).toFixed(2) + ')';
             }).join(', '));
+          log.push('fisier: luni cu avere totala ' + d.months.filter(function (m) { return m.recon.netWorthEur !== null; }).length + ', cu bani in conturi ' + d.months.filter(function (m) { return m.recon.cashEur !== null; }).length);
+          chartsCheck('fisier', d);
+          showCharts(d);
           log.push('fisier (' + ms + ' ms): ' + JSON.stringify(r));
         }
       } catch (err) {
