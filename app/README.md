@@ -56,6 +56,7 @@ Verificarea principala: totalurile recalculate pe fiecare luna sunt egale cu cel
 
 ## Portofel (`portofel.html`)
 A doua pagina: datele stau in baza de date Supabase, nu in browser. Login cu link pe e-mail, creare portofel,
-introducerea unei cheltuieli (suma, data, categorie, cont, comerciant, bacsis, nota), lista ultimelor 50 si stergere.
+cheltuieli, venituri si transferuri intre conturi (cu etichete), corectare si stergere, lista ultimelor 50;
+conturi cu sold de pornire si sold curent calculat („ce bani am si unde”).
 Schema si regulile de acces: `supabase/migrations/`. Conectarea: `js/config.js`; biblioteca: `vendor/supabase.js`
 (@supabase/supabase-js 2.120.0, copiata local).

@@ -30,12 +30,14 @@
           { id: 'a3', name: 'Plic vacanta', type: 'fx_cash', currency: 'EUR', owner_user_id: null, initial_balance: 500, initial_balance_date: '2026-12-01', active: true },
           { id: 'a4', name: 'Card vechi', type: 'credit_card', currency: 'RON', owner_user_id: U2, initial_balance: 0, initial_balance_date: '2026-11-01', active: false }],
         account_balances: [{ account_id: 'a1', balance: 3954.1 }, { account_id: 'a2', balance: 655 }, { account_id: 'a3', balance: 500 }, { account_id: 'a4', balance: -120.5 }],
-        categories: [{ id: 'c1', name: 'Hrana', kind: 'expense', active: true }, { id: 'c2', name: 'Sanatate', kind: 'expense', active: true }, { id: 'c3', name: 'Cadouri', kind: 'expense', active: true }],
+        categories: [{ id: 'c1', name: 'Hrana', kind: 'expense', active: true }, { id: 'c2', name: 'Sanatate', kind: 'expense', active: true }, { id: 'c3', name: 'Cadouri', kind: 'expense', active: true }, { id: 'c9', name: 'Salariu', kind: 'income', active: true }],
         tags: [{ id: 't1', name: 'gospodaria bunicilor', active: true }, { id: 't2', name: 'vacanta', active: true }],
         transactions: [
-          { id: 'x1', date: '2026-12-08', amount: 145.9, tip: 0, merchant: 'magazin a', note: null, account_id: 'a1', category_id: 'c1', transaction_tags: [] },
-          { id: 'x2', date: '2026-12-07', amount: 95, tip: 5, merchant: 'livrare', note: 'cina', account_id: 'a1', category_id: 'c1', transaction_tags: [] },
-          { id: 'x3', date: '2026-12-05', amount: 145, tip: 0, merchant: 'farmacie', note: null, account_id: 'a2', category_id: 'c2', transaction_tags: [{ tag_id: 't1' }] }]
+          { id: 'x0', kind: 'transfer', date: '2026-12-09', amount: 1000, tip: 0, merchant: null, note: 'bani de vacanta', account_id: 'a1', to_account_id: 'a3', to_amount: 200, category_id: null, transaction_tags: [] },
+          { id: 'x9', kind: 'income', date: '2026-12-09', amount: 7200, tip: 0, merchant: 'angajator', note: null, account_id: 'a1', to_account_id: null, to_amount: null, category_id: 'c9', transaction_tags: [] },
+          { id: 'x1', kind: 'expense', to_account_id: null, to_amount: null, date: '2026-12-08', amount: 145.9, tip: 0, merchant: 'magazin a', note: null, account_id: 'a1', category_id: 'c1', transaction_tags: [] },
+          { id: 'x2', kind: 'expense', to_account_id: null, to_amount: null, date: '2026-12-07', amount: 95, tip: 5, merchant: 'livrare', note: 'cina', account_id: 'a1', category_id: 'c1', transaction_tags: [] },
+          { id: 'x3', kind: 'expense', to_account_id: null, to_amount: null, date: '2026-12-05', amount: 145, tip: 0, merchant: 'farmacie', note: null, account_id: 'a2', category_id: 'c2', transaction_tags: [{ tag_id: 't1' }] }]
       };
       function query(table) {
         var q = { then: function (ok) { return Promise.resolve({ data: data[table] || [], error: null }).then(ok); } };
@@ -62,6 +64,12 @@
     }
     if (new URLSearchParams(location.search).has('tx')) {
       setTimeout(function () { var rows = document.querySelectorAll('td.actions button'); if (rows.length) rows[rows.length - 2].click(); }, 300);
+    }
+    if (new URLSearchParams(location.search).has('transfer')) {
+      setTimeout(function () { var rows = document.querySelectorAll('td.actions button'); if (rows.length) rows[0].click(); }, 300);
+    }
+    if (new URLSearchParams(location.search).has('venit')) {
+      setTimeout(function () { var t = document.querySelectorAll('#cheltuiala .tabs button'); if (t.length) t[1].click(); }, 300);
     }
   </script>
 </body>

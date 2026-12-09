@@ -7,7 +7,8 @@
   var state = {
     user: null, wallet: null, member: null, members: [], accounts: [], balances: {}, categories: [], tags: [],
     transactions: [], busy: false, editingAccount: null, // null = inchis, 'new' = cont nou, altfel id-ul contului
-    editingTx: null, // id-ul cheltuielii aflate in corectare
+    editingTx: null, // id-ul miscarii aflate in corectare
+    formKind: 'expense', // felul ales in formular: expense / income / transfer
     draftTags: {} // etichetele bifate in formularul de cheltuiala
   };
   var $ = function (id) { return document.getElementById(id); };
@@ -120,24 +121,54 @@
         await load();
       } }, field('Numele portofelului', name), field('Numele tau', me), el('button', { type: 'submit', class: 'primary' }, 'Creeaza')));
   }
+  // ---------------------------------------------------------------- miscare noua (cheltuiala / venit / transfer)
+  // Acelasi formular serveste la adaugare si la corectarea unei miscari existente (state.editingTx).
+  var KINDS = [['expense', 'Cheltuiala'], ['income', 'Venit'], ['transfer', 'Transfer']];
+  function kindName(kind) { return KINDS.filter(function (k) { return k[0] === kind; })[0][1].toLowerCase(); }
+  function accountById(id) { return state.accounts.filter(function (a) { return a.id === id; })[0] || null; }
 
-  // ---------------------------------------------------------------- cheltuiala noua
-  // Acelasi formular serveste la adaugare si la corectarea unei cheltuieli existente (state.editingTx).
-  function expenseCard() {
+  function entryCard() {
     var tx = state.editingTx ? state.transactions.filter(function (t) { return t.id === state.editingTx; })[0] : null;
-    var cats = state.categories.filter(function (c) { return c.kind === 'expense' && (c.active || (tx && tx.category_id === c.id)); });
-    var active = state.accounts.filter(function (a) { return a.active || (tx && tx.account_id === a.id); });
+    var kind = tx ? tx.kind : state.formKind;
+    var isTransfer = kind === 'transfer', isExpense = kind === 'expense';
+    var usable = function (id) { return function (a) { return a.active || (tx && id && tx[id] === a.id); }; };
+    var accountOptions = function (id) {
+      return state.accounts.filter(usable(id)).map(function (a) {
+        return el('option', { value: a.id, selected: !!tx && tx[id] === a.id }, a.name + ' (' + a.currency + ')');
+      });
+    };
+    var active = state.accounts.filter(function (a) { return a.active; });
+    var cats = state.categories.filter(function (c) { return c.kind === kind && (c.active || (tx && tx.category_id === c.id)); });
     var text = function (n) { return String(n).replace('.', ','); };
+
     var amount = el('input', { type: 'text', inputmode: 'decimal', required: true, placeholder: '0,00', autocomplete: 'off', value: tx ? text(tx.amount) : null });
     var date = el('input', { type: 'date', required: true, value: tx ? tx.date : today() });
     var category = el('select', { required: true }, cats.map(function (c) { return el('option', { value: c.id, selected: !!tx && tx.category_id === c.id }, c.name); }));
-    var account = el('select', { required: true }, active.map(function (a) { return el('option', { value: a.id, selected: !!tx && tx.account_id === a.id }, a.name + ' (' + a.currency + ')'); }));
-    var merchant = el('input', { type: 'text', maxlength: 80, placeholder: 'unde (optional)', value: tx ? tx.merchant : null });
+    var account = el('select', { required: true }, accountOptions('account_id'));
+    var toAccount = el('select', { required: true }, accountOptions('to_account_id'));
+    if (isTransfer && !tx && toAccount.options.length > 1) toAccount.selectedIndex = 1;
+    var toAmount = el('input', { type: 'text', inputmode: 'decimal', placeholder: '0,00', autocomplete: 'off', value: tx && tx.to_amount !== null && tx.to_amount !== undefined ? text(tx.to_amount) : null });
+    var toAmountLabel = el('span', null, 'Suma primita');
+    var toAmountField = el('label', { class: 'field' }, toAmountLabel, toAmount);
+    var merchant = el('input', { type: 'text', maxlength: 80, placeholder: isExpense ? 'unde (optional)' : 'de la cine (optional)', value: tx ? tx.merchant : null });
     var tip = el('input', { type: 'text', inputmode: 'decimal', placeholder: '0,00', autocomplete: 'off', value: tx && Number(tx.tip) ? text(tx.tip) : null });
     var note = el('input', { type: 'text', maxlength: 200, placeholder: 'nota (optional)', value: tx ? tx.note : null });
     var newTag = el('input', { type: 'text', maxlength: 40, placeholder: 'eticheta noua (optional)', autocomplete: 'off' });
-    var save = el('button', { type: 'submit', class: 'primary' }, tx ? 'Salveaza corectura' : 'Salveaza cheltuiala');
+    var save = el('button', { type: 'submit', class: 'primary' }, tx ? 'Salveaza corectura' : 'Salveaza');
     var cancel = tx ? el('button', { type: 'button', onclick: function () { state.editingTx = null; state.draftTags = {}; show(viewMain()); } }, 'Renunta') : null;
+
+    // „Suma primita” apare doar la transfer intre conturi cu monede diferite.
+    function differentCurrencies() {
+      var from = accountById(account.value), to = accountById(toAccount.value);
+      return !!from && !!to && from.currency !== to.currency;
+    }
+    function syncToAmount() {
+      var to = accountById(toAccount.value);
+      toAmountField.hidden = !(isTransfer && differentCurrencies());
+      toAmountLabel.textContent = 'Suma primita' + (to ? ' (' + to.currency + ')' : '');
+    }
+    account.addEventListener('change', syncToAmount); toAccount.addEventListener('change', syncToAmount);
+    syncToAmount();
 
     var tagBox = el('div', { class: 'chips' }, state.tags.filter(function (t) { return t.active; }).map(function (t) {
       var b = el('button', { type: 'button', class: 'chip toggle', 'aria-pressed': state.draftTags[t.id] ? 'true' : 'false', onclick: function () {
@@ -151,9 +182,18 @@
       ev.preventDefault();
       if (state.busy) return;
       message('');
-      var value = parseAmount(amount.value), tipValue = tip.value.trim() ? parseAmount(tip.value) : 0;
+      var value = parseAmount(amount.value), tipValue = isExpense && tip.value.trim() ? parseAmount(tip.value) : 0;
       if (value === null || value === 0) return message('Suma nu este valida. Exemplu: 45,90', true);
       if (tipValue === null || tipValue < 0) return message('Bacsisul nu este valid. Exemplu: 5', true);
+      var received = null;
+      if (isTransfer) {
+        if (value < 0) return message('La transfer suma trebuie sa fie pozitiva.', true);
+        if (account.value === toAccount.value) return message('Alege doua conturi diferite pentru transfer.', true);
+        if (differentCurrencies()) {
+          received = parseAmount(toAmount.value);
+          if (received === null || received <= 0) return message('Conturile au monede diferite: completeaza suma primita in contul de destinatie.', true);
+        }
+      }
       state.busy = true; save.disabled = true;
       try {
         var tagIds = Object.keys(state.draftTags).filter(function (id) { return state.draftTags[id]; });
@@ -168,27 +208,29 @@
           }
         }
         var row = {
-          date: date.value, account_id: account.value, category_id: category.value,
-          amount: value, tip: tipValue, merchant: merchant.value.trim() || null, note: note.value.trim() || null
+          date: date.value, account_id: account.value, amount: value, tip: tipValue,
+          category_id: isTransfer ? null : category.value,
+          to_account_id: isTransfer ? toAccount.value : null, to_amount: received,
+          merchant: isTransfer ? null : (merchant.value.trim() || null), note: note.value.trim() || null
         };
         var id = tx ? tx.id : uuid(), had = tx ? (tx.transaction_tags || []).map(function (x) { return x.tag_id; }) : [];
         var res = tx
           ? await db.from('transactions').update(row).eq('id', id)
-          : await db.from('transactions').insert(Object.assign({ id: id, wallet_id: state.wallet.id, kind: 'expense' }, row));
+          : await db.from('transactions').insert(Object.assign({ id: id, wallet_id: state.wallet.id, kind: kind }, row));
         if (res.error) throw res.error;
         // Etichetele: se sterg legaturile debifate si se adauga cele noi.
         var toRemove = had.filter(function (t) { return tagIds.indexOf(t) < 0; });
         var toAdd = tagIds.filter(function (t) { return had.indexOf(t) < 0; });
         if (toRemove.length) {
           var gone = await db.from('transaction_tags').delete().eq('transaction_id', id).in('tag_id', toRemove);
-          if (gone.error) throw new Error('Cheltuiala a fost salvata, dar etichetele nu: ' + explain(gone.error));
+          if (gone.error) throw new Error('Miscarea a fost salvata, dar etichetele nu: ' + explain(gone.error));
         }
         if (toAdd.length) {
           var links = await db.from('transaction_tags').insert(toAdd.map(function (t) { return { wallet_id: state.wallet.id, transaction_id: id, tag_id: t }; }));
-          if (links.error) throw new Error('Cheltuiala a fost salvata, dar etichetele nu: ' + explain(links.error));
+          if (links.error) throw new Error('Miscarea a fost salvata, dar etichetele nu: ' + explain(links.error));
         }
         state.draftTags = {}; state.editingTx = null;
-        await refresh((tx ? 'Corectat: ' : 'Salvat: ') + nf2.format(value) + '.');
+        await refresh((tx ? 'Corectat: ' : 'Salvat: ') + kindName(kind) + ' ' + nf2.format(value) + '.');
       } catch (err) {
         message(explain(err), true);
         try { await loadData(); } catch (ignore) { /* mesajul de eroare ramane cel de sus */ }
@@ -196,16 +238,34 @@
         state.busy = false; save.disabled = false;
       }
     } },
-      field('Suma', amount), field('Data', date), field('Categorie', category), field('Cont', account),
-      field('Comerciant', merchant), field('Bacsis', tip), field('Nota', note),
+      field('Suma', amount), field('Data', date),
+      isTransfer ? null : field('Categorie', category),
+      field(isTransfer ? 'Din contul' : isExpense ? 'Cont' : 'In contul', account),
+      isTransfer ? field('In contul', toAccount) : null,
+      isTransfer ? toAmountField : null,
+      isTransfer ? null : field(isExpense ? 'Comerciant' : 'Sursa', merchant),
+      isExpense ? field('Bacsis', tip) : null,
+      field('Nota', note),
       el('div', { class: 'field wide' }, el('span', null, 'Etichete (oricate; atinge pentru a bifa)'), tagBox, newTag),
       save, cancel);
 
+    // La corectare felul miscarii nu se schimba; la adaugare se alege de aici.
+    var switcher = tx ? null : el('div', { class: 'tabs', role: 'tablist', 'aria-label': 'Felul miscarii' }, KINDS.map(function (k) {
+      return el('button', { type: 'button', role: 'tab', 'aria-selected': k[0] === kind ? 'true' : 'false', onclick: function () {
+        state.formKind = k[0]; show(viewMain());
+      } }, k[1]);
+    }));
+    var blocked = !active.length ? 'Nu exista niciun cont activ. Adauga unul mai jos.'
+      : isTransfer && !tx && active.length < 2 ? 'Pentru un transfer e nevoie de cel putin doua conturi active. Adauga inca unul mai jos.'
+      : !isTransfer && !cats.length ? 'Nu exista categorii pentru acest fel de miscare.' : null;
+
     return el('section', { class: 'card', id: 'cheltuiala' },
-      el('h2', null, tx ? 'Corecteaza cheltuiala' : 'Cheltuiala noua'),
+      el('h2', null, tx ? 'Corecteaza: ' + kindName(kind) : 'Miscare noua'),
       el('p', { class: 'muted' }, 'Portofel: ' + state.wallet.name + ' · ' + state.member.display_name),
-      active.length ? form : el('p', { class: 'note' }, 'Nu exista niciun cont activ. Adauga unul mai jos.'));
+      switcher,
+      blocked ? el('p', { class: 'note' }, blocked) : form);
   }
+
 
   // ---------------------------------------------------------------- conturi
   function accountForm(acc) {
@@ -260,7 +320,7 @@
     return el('section', { class: 'card', id: 'conturi' },
       el('h2', null, 'Ce bani am si unde'),
       el('p', null, 'Total: ', el('strong', null, totalText)),
-      el('p', { class: 'muted' }, 'Sold = soldul de pornire minus cheltuielile introduse de atunci. Veniturile si transferurile intre conturi nu se pot introduce inca.'),
+      el('p', { class: 'muted' }, 'Sold = soldul de pornire, plus veniturile si transferurile primite, minus cheltuielile si transferurile plecate, din ziua soldului de pornire incoace.'),
       el('div', { class: 'scroll' }, el('table', null,
         el('thead', null, el('tr', null, el('th', { scope: 'col' }, 'Cont'), el('th', { scope: 'col', class: 'n' }, 'Sold'), el('th', { scope: 'col' }, ''))),
         el('tbody', null, rows))),
@@ -270,45 +330,59 @@
   // ---------------------------------------------------------------- lista
   function listCard() {
     var month = today().slice(0, 7);
-    var monthTotal = state.transactions.reduce(function (s, t) { return s + (t.date.slice(0, 7) === month ? Number(t.amount) + Number(t.tip) : 0); }, 0);
-    var names = {}, tagNames = {};
+    var spent = 0, earned = 0;
+    state.transactions.forEach(function (t) {
+      if (t.date.slice(0, 7) !== month) return;
+      if (t.kind === 'expense') spent += Number(t.amount) + Number(t.tip);
+      else if (t.kind === 'income') earned += Number(t.amount);
+    });
+    var names = {}, tagNames = {}, currency = {};
     state.categories.forEach(function (c) { names[c.id] = c.name; });
-    state.accounts.forEach(function (a) { names[a.id] = a.name; });
+    state.accounts.forEach(function (a) { names[a.id] = a.name; currency[a.id] = a.currency; });
     state.tags.forEach(function (t) { tagNames[t.id] = t.name; });
 
     var rows = state.transactions.map(function (t) {
       var tags = (t.transaction_tags || []).map(function (x) { return tagNames[x.tag_id]; }).filter(Boolean);
+      var isTransfer = t.kind === 'transfer', isIncome = t.kind === 'income';
+      var what = isTransfer ? 'Transfer' : (names[t.category_id] || '-');
+      var where = isTransfer ? (names[t.account_id] || '-') + ' → ' + (names[t.to_account_id] || '-') : (names[t.account_id] || '-');
+      var sign = isIncome ? '+' : isTransfer ? '' : '−';
+      var label = kindName(t.kind) + ' de ' + nf2.format(Number(t.amount));
       return el('tr', null,
         el('td', null, t.date.slice(8) + '.' + t.date.slice(5, 7)),
-        el('td', null, names[t.category_id] || '-', t.merchant ? el('div', { class: 'muted' }, t.merchant) : null, t.note ? el('div', { class: 'muted' }, t.note) : null,
+        el('td', null, what, isIncome ? el('div', { class: 'muted' }, 'venit') : null,
+          t.merchant ? el('div', { class: 'muted' }, t.merchant) : null, t.note ? el('div', { class: 'muted' }, t.note) : null,
           tags.length ? el('div', { class: 'chips' }, tags.map(function (n) { return el('span', { class: 'chip' }, n); })) : null),
-        el('td', null, names[t.account_id] || '-'),
-        el('td', { class: 'n' }, nf2.format(Number(t.amount)), Number(t.tip) ? el('div', { class: 'muted' }, '+ ' + nf2.format(Number(t.tip)) + ' bacsis') : null),
-        el('td', { class: 'actions' }, el('button', { type: 'button', 'aria-label': 'Corecteaza cheltuiala', onclick: function () {
+        el('td', null, where),
+        el('td', { class: 'n' }, sign + nf2.format(Number(t.amount)),
+          Number(t.tip) ? el('div', { class: 'muted' }, '+ ' + nf2.format(Number(t.tip)) + ' bacsis') : null,
+          isTransfer && t.to_amount !== null ? el('div', { class: 'muted' }, 'primit ' + nf2.format(Number(t.to_amount)) + ' ' + (currency[t.to_account_id] || '')) : null),
+        el('td', { class: 'actions' }, el('button', { type: 'button', 'aria-label': 'Corecteaza: ' + label, onclick: function () {
           state.editingTx = t.id; state.draftTags = {};
           (t.transaction_tags || []).forEach(function (x) { state.draftTags[x.tag_id] = true; });
           message(''); show(viewMain());
           var card = $('cheltuiala'); if (card) card.scrollIntoView({ block: 'start' });
-        } }, 'Modifica'), el('button', { type: 'button', class: 'danger', 'aria-label': 'Sterge cheltuiala', onclick: async function () {
-          if (!window.confirm('Stergi cheltuiala de ' + nf2.format(Number(t.amount)) + '?')) return;
+        } }, 'Modifica'), el('button', { type: 'button', class: 'danger', 'aria-label': 'Sterge: ' + label, onclick: async function () {
+          if (!window.confirm('Stergi: ' + label + '?')) return;
           var res = await db.from('transactions').update({ deleted_at: new Date().toISOString() }).eq('id', t.id);
           if (res.error) return message(explain(res.error), true);
-          await refresh('Cheltuiala a fost stearsa.');
+          if (state.editingTx === t.id) state.editingTx = null;
+          await refresh('Sters: ' + label + '.');
         } }, 'Sterge')));
     });
 
     return el('section', { class: 'card' },
-      el('h2', null, 'Ultimele cheltuieli'),
-      el('p', { class: 'muted' }, 'Luna aceasta, din cele afisate: ' + nf2.format(monthTotal) + ' (cu bacsis).'),
+      el('h2', null, 'Ultimele miscari'),
+      el('p', { class: 'muted' }, 'Luna aceasta, din cele afisate: cheltuit ' + nf2.format(spent) + ' (cu bacsis), incasat ' + nf2.format(earned) + '. Transferurile nu sunt nici cheltuieli, nici venituri.'),
       rows.length
         ? el('div', { class: 'scroll' }, el('table', null,
-          el('thead', null, el('tr', null, el('th', { scope: 'col' }, 'Data'), el('th', { scope: 'col' }, 'Categorie'), el('th', { scope: 'col' }, 'Cont'),
+          el('thead', null, el('tr', null, el('th', { scope: 'col' }, 'Data'), el('th', { scope: 'col' }, 'Ce'), el('th', { scope: 'col' }, 'Cont'),
             el('th', { scope: 'col', class: 'n' }, 'Suma'), el('th', { scope: 'col' }, ''))),
           el('tbody', null, rows)))
-        : el('p', { class: 'muted' }, 'Nicio cheltuiala inca. Adauga prima mai sus.'));
+        : el('p', { class: 'muted' }, 'Nicio miscare inca. Adauga prima mai sus.'));
   }
 
-  function viewMain() { return [expenseCard(), accountsCard(), listCard()]; }
+  function viewMain() { return [entryCard(), accountsCard(), listCard()]; }
 
   // ---------------------------------------------------------------- date
   async function loadData() {
@@ -320,7 +394,7 @@
       db.from('account_balances').select('account_id, balance').eq('wallet_id', w),
       db.from('categories').select('id, name, kind, active').eq('wallet_id', w).order('sort_order'),
       db.from('tags').select('id, name, active').eq('wallet_id', w).order('name'),
-      db.from('transactions').select('id, date, amount, tip, merchant, note, account_id, category_id, created_at, transaction_tags (tag_id)')
+      db.from('transactions').select('id, kind, date, amount, tip, merchant, note, account_id, to_account_id, to_amount, category_id, created_at, transaction_tags (tag_id)')
         .eq('wallet_id', w).is('deleted_at', null).order('date', { ascending: false }).order('created_at', { ascending: false }).limit(50)
     ]);
     results.forEach(function (r) { if (r.error) throw r.error; });

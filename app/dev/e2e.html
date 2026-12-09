@@ -60,8 +60,8 @@
         check('nu vede jurnalul altor portofele', allAudit.every(function (t) { return t.wallet_id === wallet; }), allAudit.length);
 
         // 4. date de pornire
-        var cats = must(await db.from('categories').select('id, name').eq('wallet_id', wallet).order('sort_order'), 'categorii');
-        check('9 categorii de pornire', cats.length === 9, cats.map(function (c) { return c.name; }).join(', '));
+        var cats = must(await db.from('categories').select('id, name, kind').eq('wallet_id', wallet).order('kind').order('sort_order'), 'categorii');
+        check('9 categorii de cheltuieli si 9 de venituri', cats.filter(function (c) { return c.kind === 'expense'; }).length === 9 && cats.filter(function (c) { return c.kind === 'income'; }).length === 9, cats.length);
         var accounts = must(await db.from('accounts').select('id, name, type').eq('wallet_id', wallet).is('deleted_at', null), 'conturi');
         check('contul Numerar exista', accounts.some(function (a) { return a.name === 'Numerar' && a.type === 'cash'; }));
 
@@ -105,6 +105,40 @@
         var links = must(await db.from('transaction_tags').select('tag_id').eq('transaction_id', id1), 'legaturi');
         check('eticheta se poate scoate de pe cheltuiala', links.length === 0, links.length);
 
+        // 8b. venituri si transferuri
+        var incomeCats = cats.filter(function (c) { return c.kind === 'income'; });
+        var id3 = crypto.randomUUID();
+        must(await db.from('transactions').insert({ id: id3, wallet_id: wallet, kind: 'income', date: day(0), account_id: acc.id,
+          category_id: incomeCats[0].id, amount: 500 }), 'venit');
+        made.tx.push(id3);
+        check('venit de 500 creste soldul la 1295', await balance(acc.id) === 1295, await balance(acc.id));
+        var beforeN = await balance(numerar.id);
+        var id4 = crypto.randomUUID();
+        must(await db.from('transactions').insert({ id: id4, wallet_id: wallet, kind: 'transfer', date: day(0), account_id: acc.id,
+          to_account_id: numerar.id, amount: 300 }), 'transfer');
+        made.tx.push(id4);
+        check('transfer de 300: contul sursa scade la 995', await balance(acc.id) === 995, await balance(acc.id));
+        check('transfer de 300: contul destinatie creste cu 300', Math.abs((await balance(numerar.id)) - (beforeN + 300)) < 0.005);
+        var eur = must(await db.from('accounts').insert({ wallet_id: wallet, name: 'Test EUR ' + stamp, type: 'fx_cash', currency: 'EUR',
+          initial_balance: 0, initial_balance_date: day(0) }).select('id').single(), 'cont EUR');
+        made.accounts.push(eur.id);
+        var id5 = crypto.randomUUID();
+        must(await db.from('transactions').insert({ id: id5, wallet_id: wallet, kind: 'transfer', date: day(0), account_id: acc.id,
+          to_account_id: eur.id, amount: 500, to_amount: 100 }), 'transfer valuta');
+        made.tx.push(id5);
+        check('cumparare de valuta: ies 500 RON (sold 495)', await balance(acc.id) === 495, await balance(acc.id));
+        check('cumparare de valuta: intra 100 EUR', await balance(eur.id) === 100, await balance(eur.id));
+        must(await db.from('transactions').update({ amount: 520 }).eq('id', id5), 'corectura transfer');
+        check('corectura transferului 500 -> 520: sursa 475, destinatia tot 100', await balance(acc.id) === 475 && await balance(eur.id) === 100, await balance(acc.id));
+        var same = await db.from('transactions').insert({ wallet_id: wallet, kind: 'transfer', date: day(0), account_id: acc.id, to_account_id: acc.id, amount: 10 });
+        check('transfer in acelasi cont este refuzat', !!same.error, same.error ? same.error.code : 'acceptat');
+        var noDest = await db.from('transactions').insert({ wallet_id: wallet, kind: 'transfer', date: day(0), account_id: acc.id, amount: 10 });
+        check('transfer fara cont de destinatie este refuzat', !!noDest.error, noDest.error ? noDest.error.code : 'acceptat');
+        var expDest = await db.from('transactions').insert({ wallet_id: wallet, kind: 'expense', date: day(0), account_id: acc.id, to_account_id: numerar.id, amount: 10 });
+        check('cheltuiala cu cont de destinatie este refuzata', !!expDest.error, expDest.error ? expDest.error.code : 'acceptata');
+        var tipIncome = await db.from('transactions').insert({ wallet_id: wallet, kind: 'income', date: day(0), account_id: acc.id, amount: 10, tip: 2 });
+        check('bacsis la venit este refuzat', !!tipIncome.error, tipIncome.error ? tipIncome.error.code : 'acceptat');
+
         // 9. reguli de integritate
         var dup = await db.from('tags').insert({ wallet_id: wallet, name: 'TEST ETICHETA ' + stamp });
         check('eticheta cu acelasi nume (alte litere mari) este refuzata', !!dup.error, dup.error ? dup.error.code : 'acceptata');
@@ -119,7 +153,7 @@
 
         // 10. stergere logica si jurnal
         must(await db.from('transactions').update({ deleted_at: new Date().toISOString() }).eq('id', id1), 'stergere');
-        check('stergerea cheltuielii readuce soldul la 1000', await balance(acc.id) === 1000, await balance(acc.id));
+        check('stergerea cheltuielii de 200 (plus 5 bacsis) ridica soldul la 680', await balance(acc.id) === 680, await balance(acc.id));
         var audit = must(await db.from('audit_log').select('action, old_row, new_row, user_id').eq('row_id', id1).order('id'), 'jurnal tranzactie');
         check('jurnal: 1 inserare + 2 modificari pentru cheltuiala', audit.map(function (a) { return a.action; }).join(',') === 'insert,update,update', audit.map(function (a) { return a.action; }).join(','));
         check('jurnal: valoarea veche si cea noua', audit.length > 1 && Number(audit[1].old_row.amount) === 100 && Number(audit[1].new_row.amount) === 200);

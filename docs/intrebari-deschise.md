@@ -135,3 +135,8 @@ Din validarea modelului v0.1 pe dump (2026-11-20, detalii in `analiza-chelt.md`,
   toate cele 27 de verificari pe baza reala: izolare intre portofele, conturi cu sold de pornire, etichete,
   cheltuiala mai veche decat soldul, corecturi de suma / data / cont cu sold recalculat, scrieri nepermise refuzate,
   stergere logica, jurnal cu valori vechi / noi. Rularea SQL ramane la utilizator (asistentul nu primeste token de cont).
+- **2026-12-09 (portofel, pasul 3)**: `supabase/migrations/0003_venituri_transferuri.sql` (transfer intre
+  conturi cu `to_account_id` si, la monede diferite, `to_amount`, adica propunerea A14; soldul include veniturile si
+  transferurile; categorii de venit de pornire dupa propunerea A4 + Vanzari, Investitii, editabile ulterior); formularul
+  din `app/portofel.html` are trei feluri de miscare: cheltuiala, venit, transfer. Migrarea a fost rulata de
+  utilizator; `tools/e2e.sh` (extins cu venituri, transferuri, cumparare de valuta si refuzuri) trece 37 din 37.
