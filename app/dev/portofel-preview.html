@@ -57,6 +57,12 @@
       window.Buget = { config: { supabaseUrl: 'x', supabaseKey: 'x' } };
     })();
   </script>
+  <script src="../js/zip.js"></script>
+  <script src="../js/xlsx.js"></script>
+  <script src="../js/formula.js"></script>
+  <script src="../js/chelt.js"></script>
+  <script src="../js/import.js"></script>
+  <script src="../js/demo.js"></script>
   <script src="../js/charts.js"></script>
   <script src="../js/portofel.js"></script>
   <script>
@@ -68,6 +74,9 @@
     }
     if (new URLSearchParams(location.search).has('transfer')) {
       setTimeout(function () { var rows = document.querySelectorAll('td.actions button'); if (rows.length) rows[0].click(); }, 300);
+    }
+    if (new URLSearchParams(location.search).has('import')) {
+      setTimeout(function () { Buget.portofel.previewImport(Buget.chelt.analyze(Buget.demo.build()), 'date demonstrative'); document.getElementById('import').scrollIntoView(); }, 300);
     }
     if (new URLSearchParams(location.search).has('venit')) {
       setTimeout(function () { var t = document.querySelectorAll('#cheltuiala .tabs button'); if (t.length) t[1].click(); }, 300);

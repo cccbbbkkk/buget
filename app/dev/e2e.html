@@ -11,6 +11,12 @@
   <pre id="out">ruleaza...</pre>
   <script src="../vendor/supabase.js"></script>
   <script src="../js/config.js"></script>
+  <script src="../js/zip.js"></script>
+  <script src="../js/xlsx.js"></script>
+  <script src="../js/formula.js"></script>
+  <script src="../js/chelt.js"></script>
+  <script src="../js/demo.js"></script>
+  <script src="../js/import.js"></script>
   <script>
     (async function () {
       var log = [], failed = 0;
@@ -162,6 +168,36 @@
         check('jurnal: 1 inserare + 2 modificari pentru cheltuiala', audit.map(function (a) { return a.action; }).join(',') === 'insert,update,update', audit.map(function (a) { return a.action; }).join(','));
         check('jurnal: valoarea veche si cea noua', audit.length > 1 && Number(audit[1].old_row.amount) === 100 && Number(audit[1].new_row.amount) === 200);
         check('jurnal: cine a facut modificarea', audit.length > 0 && audit.every(function (a) { return a.user_id === user.id; }));
+
+        // 11. import din xlsx (datele demonstrative), verificare si stergere in bloc
+        var I = window.Buget.importer, demo = window.Buget.chelt.analyze(window.Buget.demo.build()), plan = I.plan(demo);
+        if (await I.count(db, wallet)) await I.remove(db, wallet); // resturi de la o rulare intrerupta
+        // conturile de import ramase de la o rulare intrerupta se sterg, ca testul sa porneasca mereu de la zero
+        var stale = must(await db.from('accounts').select('id').eq('wallet_id', wallet).in('name', ['Neatribuit (import)', 'Imprumuturi si depozite (import)']), 'conturi vechi de import');
+        if (stale.length) must(await db.from('accounts').delete().in('id', stale.map(function (x) { return x.id; })), 'curatenie conturi vechi de import');
+        async function auditCount() {
+          var r = await db.from('audit_log').select('id', { count: 'exact', head: true }).eq('wallet_id', wallet);
+          if (r.error) throw new Error('jurnal: ' + r.error.message);
+          return r.count;
+        }
+        var balBefore = await balance(acc.id), auditBefore = await auditCount();
+        var imported = await I.run(db, wallet, plan, null, null, { file: 'e2e' });
+        imported.created.accounts.forEach(function (x) { made.accounts.push(x); });
+        check('import: toate miscarile din plan au ajuns in baza', imported.count === plan.movements.length && (await I.count(db, wallet)) === plan.movements.length,
+          imported.count + ' din ' + plan.movements.length);
+        var march = must(await db.from('transactions').select('amount, tip, import_ref').eq('wallet_id', wallet).eq('source', 'import').eq('kind', 'expense')
+          .gte('date', '2025-03-01').lte('date', '2025-03-31').limit(1000), 'martie');
+        var marchSum = march.reduce(function (t, r) { return t + Number(r.amount) + Number(r.tip); }, 0);
+        check('import: cheltuielile unei luni din baza sunt egale cu luna din foaie', Math.abs(marchSum - demo.months[2].cheltuitFaraTransferuri) < 0.011, march.length + ' miscari');
+        check('import: fiecare miscare isi pastreaza celula de origine', march.length > 0 && march.every(function (r) { return /^2025-03 [A-Z]+\d+/.test(r.import_ref || ''); }));
+        check('import: soldul contului existent nu se schimba', (await balance(acc.id)) === balBefore, await balance(acc.id));
+        var auditAdded = (await auditCount()) - auditBefore;
+        check('import: jurnalul primeste o linie pe import, nu una pe miscare', auditAdded >= 1 && auditAdded <= 1 + imported.created.accounts.length + imported.created.categories.length, String(auditAdded));
+        var removed = await I.remove(db, wallet);
+        check('import: stergerea in bloc scoate exact miscarile importate', removed === plan.movements.length && (await I.count(db, wallet)) === 0, String(removed));
+        var manual = must(await db.from('transactions').select('id').in('id', made.tx), 'miscari de mana');
+        check('import: miscarile introduse de mana raman', manual.length === made.tx.length, manual.length + ' din ' + made.tx.length);
+        if (imported.created.categories.length) must(await db.from('categories').delete().in('id', imported.created.categories), 'curatenie categorii');
       } catch (err) {
         failed++; log.push('EXCEPTIE: ' + (err && err.message ? err.message : err));
       }

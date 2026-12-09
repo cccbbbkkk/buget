@@ -44,6 +44,7 @@ Daca ceva nu este recunoscut, tabul „Verificari” spune ce lipseste.
 | `js/chelt.js` | recunoaste structura si construieste setul de date |
 | `js/demo.js` | date demonstrative fictive, in aceeasi forma ca foaia reala |
 | `js/store.js` | pastrarea locala a ultimului fisier |
+| `js/import.js` | importul foii in portofel: planul de miscari, scrierea in transe, stergerea in bloc |
 | `js/charts.js` | graficele (SVG, fara biblioteci), folosite si de portofel; culorile sunt variabilele `--s1..--s8` din `css/app.css` |
 | `js/ui.js` | interfata |
 | `dev/selftest.html` | autotest |

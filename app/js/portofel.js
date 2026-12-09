@@ -6,7 +6,7 @@
   var db = window.supabase.createClient(B.config.supabaseUrl, B.config.supabaseKey);
   var state = {
     user: null, wallet: null, member: null, members: [], accounts: [], balances: {}, categories: [], tags: [],
-    transactions: [], monthTx: [], busy: false, editingAccount: null, // null = inchis, 'new' = cont nou, altfel id-ul contului
+    transactions: [], monthTx: [], importCount: 0, importPlan: null, busy: false, editingAccount: null, // null = inchis, 'new' = cont nou, altfel id-ul contului
     editingTx: null, // id-ul miscarii aflate in corectare
     formKind: 'expense', // felul ales in formular: expense / income / transfer
     draftTags: {} // etichetele bifate in formularul de cheltuiala
@@ -443,7 +443,110 @@
       el('p', { class: 'muted' }, 'Cheltuielile includ bacsisul. Transferurile intre conturi nu sunt cheltuieli.'), el('div', { class: 'two' }, parts));
   }
 
-  function viewMain() { return [entryCard(), accountsCard(), chartsCard(), listCard()]; }
+  // ---------------------------------------------------------------- import din xlsx
+  function setImportPlan(d, name) {
+    var p = B.importer.plan(d), keys = B.importer.accountKeys(p), choice = {};
+    keys.forEach(function (k) {
+      var same = state.accounts.filter(function (a) { return a.name.toLowerCase() === k.suggest.toLowerCase(); })[0];
+      choice[k.key] = same ? same.id : 'new';
+    });
+    state.importPlan = { p: p, name: name, keys: keys, choice: choice };
+  }
+
+  function importCard() {
+    var I = B.importer;
+    if (!I || !B.chelt) return null;
+    var ip = state.importPlan, nf0 = new Intl.NumberFormat('ro-RO');
+    var progress = el('p', { class: 'muted', role: 'status' });
+
+    async function readFile(file) {
+      if (!file) return;
+      message('');
+      try {
+        var wb = await B.xlsx.readWorkbook(await file.arrayBuffer(), 'chelt');
+        setImportPlan(B.chelt.analyze(wb), file.name);
+        show(viewMain());
+        $('import').scrollIntoView({ block: 'start' });
+      } catch (err) { message('Fisierul nu a putut fi citit: ' + (err && err.message ? err.message : err), true); }
+    }
+    async function doImport() {
+      if (state.busy) return;
+      var mapping = {};
+      ip.keys.forEach(function (k) {
+        var v = ip.choice[k.key];
+        mapping[k.key] = v === '' ? null : v === 'new' ? { create: k.suggest, type: k.type } : { id: v };
+      });
+      state.busy = true; message('');
+      try {
+        var res = await I.run(db, state.wallet.id, ip.p, mapping, function (done, total) {
+          progress.textContent = 'Scriu miscarile: ' + nf0.format(done) + ' din ' + nf0.format(total) + '...';
+        }, { file: ip.name });
+        state.importPlan = null;
+        await refresh('Import terminat: ' + nf0.format(res.count) + ' miscari.');
+      } catch (err) {
+        await refresh();
+        message(explain(err) + ' Importul s-a oprit inainte de sfarsit: apasa „Sterge tot ce a venit din import” si reia-l.', true);
+      } finally { state.busy = false; }
+    }
+    async function doRemove() {
+      if (state.busy) return;
+      if (!window.confirm('Stergi definitiv cele ' + nf0.format(state.importCount) + ' miscari venite din import? Cele introduse de mana si conturile raman.')) return;
+      state.busy = true; message('');
+      try {
+        var n = await I.remove(db, state.wallet.id);
+        await refresh('Sterse ' + nf0.format(n) + ' miscari venite din import.');
+      } catch (err) { message(explain(err), true); } finally { state.busy = false; }
+    }
+
+    var body = [
+      el('p', { class: 'muted' }, 'Aduce in portofel istoricul din foaia de buget: cheltuielile (fiecare plata din formula devine o miscare), ' +
+        'veniturile si transferurile. Miscarile importate raman marcate si pot fi sterse toate odata, ca importul sa poata fi reluat.'),
+      state.importCount > 0 ? el('p', null, 'In portofel sunt ', el('strong', null, nf0.format(state.importCount)), ' miscari venite din import. ',
+        el('button', { type: 'button', class: 'danger', onclick: doRemove }, 'Sterge tot ce a venit din import')) : null,
+      el('label', { class: 'field', style: 'max-width:420px' }, 'Fisierul xlsx (este citit in browser; in baza ajung doar miscarile)',
+        el('input', { type: 'file', accept: '.xlsx', onchange: function (ev) { readFile(ev.target.files[0]); } }))
+    ];
+
+    if (ip) {
+      var s = ip.p.stats, total = ip.p.movements.length;
+      var options = function (k) {
+        return [el('option', { value: 'new', selected: ip.choice[k.key] === 'new' }, 'cont nou: „' + k.suggest + '”'),
+          el('option', { value: '', selected: ip.choice[k.key] === '' }, ip.p.names.unassigned)].concat(
+          state.accounts.map(function (a) { return el('option', { value: a.id, selected: ip.choice[k.key] === a.id }, a.name + ' (' + a.currency + ')'); }));
+      };
+      body.push(
+        el('h3', null, 'Ce am gasit in „' + ip.name + '”'),
+        el('ul', null,
+          el('li', null, nf0.format(s.months) + ' luni, ' + nf0.format(total) + ' miscari: ' + nf0.format(s.expense) + ' cheltuieli (' + nf0.format(s.tips) + ' cu bacsis), ' +
+            nf0.format(s.income) + ' venituri, ' + nf0.format(s.transfer) + ' transferuri.'),
+          el('li', null, 'Ziua: ' + nf0.format(s.realDay) + ' citite din eticheta, ' + nf0.format(s.defaultDay) + ' puse pe ' + I.DEFAULT_DAY + ' ale lunii (nu se poate afla ziua).'),
+          el('li', null, 'Contul: ' + nf0.format(s.expense + s.transfer - s.unassigned) + ' recunoscute dupa prescurtare, ' + nf0.format(s.unassigned) + ' merg pe „' + ip.p.names.unassigned + '”.'),
+          el('li', null, s.badMonths.length
+            ? el('span', { class: 'status bad' }, '✗ ' + s.badMonths.length + ' luni au alt total decat in foaie: ' + s.badMonths.join(', '))
+            : el('span', { class: 'status ok' }, '✓ In fiecare luna, suma miscarilor este egala cu totalul cheltuit din foaie.')),
+          s.adjustments ? el('li', null, nf0.format(s.adjustments) + ' scaderi din formulele soldurilor intra ca venituri negative, in categoria „Ajustari (import)”, ca sa le poti lamuri mai tarziu.') : null),
+        el('p', { class: 'muted' }, 'Soldurile de azi nu se schimba: conturile noi pornesc cu sold 0 la data de azi, iar miscarile vechi nu intra in sold.'));
+      if (ip.keys.length) {
+        body.push(el('h3', null, 'Pe ce cont merge fiecare'),
+          el('div', { class: 'scroll' }, el('table', null,
+            el('thead', null, el('tr', null, el('th', { scope: 'col' }, 'In foaie'), el('th', { scope: 'col', class: 'n' }, 'Miscari'), el('th', { scope: 'col' }, 'Cont in portofel'))),
+            el('tbody', null, ip.keys.map(function (k) {
+              return el('tr', null, el('td', null, k.label), el('td', { class: 'n' }, nf0.format(k.count)),
+                el('td', null, el('select', { 'aria-label': 'Cont pentru ' + k.label, onchange: function (ev) { ip.choice[k.key] = ev.target.value; } }, options(k))));
+            })))));
+      }
+      body.push(
+        state.importCount > 0 ? el('p', { class: 'note' }, 'Exista deja miscari importate. Sterge-le intai, ca sa nu apara de doua ori.') : null,
+        el('p', null,
+          el('button', { type: 'button', class: 'primary', disabled: state.importCount > 0 || !total, onclick: doImport }, 'Importa ' + nf0.format(total) + ' miscari'), ' ',
+          el('button', { type: 'button', onclick: function () { state.importPlan = null; show(viewMain()); } }, 'Renunta')),
+        progress);
+    }
+    return el('section', { class: 'card', id: 'import' }, el('details', { open: !!ip || null },
+      el('summary', null, el('strong', null, 'Import din fisierul xlsx'), state.importCount > 0 ? ' (' + nf0.format(state.importCount) + ' miscari importate)' : ''), body));
+  }
+
+  function viewMain() { return [entryCard(), accountsCard(), chartsCard(), listCard(), importCard()]; }
 
   // ---------------------------------------------------------------- date
   async function loadData() {
@@ -459,7 +562,8 @@
         .eq('wallet_id', w).is('deleted_at', null).order('date', { ascending: false }).order('created_at', { ascending: false }).limit(50),
       // cheltuielile lunii curente, pentru grafice (lista de mai sus se opreste la 50 de miscari)
       db.from('transactions').select('kind, date, amount, tip, account_id, category_id, transaction_tags (tag_id)')
-        .eq('wallet_id', w).is('deleted_at', null).eq('kind', 'expense').gte('date', today().slice(0, 7) + '-01').limit(5000)
+        .eq('wallet_id', w).is('deleted_at', null).eq('kind', 'expense').gte('date', today().slice(0, 7) + '-01').limit(5000),
+      db.from('transactions').select('id', { count: 'exact', head: true }).eq('wallet_id', w).eq('source', 'import')
     ]);
     results.forEach(function (r) { if (r.error) throw r.error; });
     state.members = results[0].data;
@@ -470,6 +574,7 @@
     state.tags = results[4].data;
     state.transactions = results[5].data;
     state.monthTx = results[6].data;
+    state.importCount = results[7].count || 0;
   }
 
   async function load() {
@@ -507,5 +612,5 @@
   });
   if (linkError) message('Linkul de intrare nu mai este valabil (' + linkError + '). Cere unul nou.', true);
 
-  B.portofel = { parseAmount: parseAmount };
+  B.portofel = { parseAmount: parseAmount, previewImport: function (d, name) { setImportPlan(d, name); show(viewMain()); } };
 })(window.Buget = window.Buget || {});

@@ -153,3 +153,21 @@ Din validarea modelului v0.1 pe dump (2026-11-20, detalii in `analiza-chelt.md`,
   TOTAL, zona de solduri), formula la trecerea cu cursorul, doar citire. Lamurit cu utilizatorul: fisierul incarcat in
   pagina de analiza ramane in browser si nu ajunge in portofel; importul istoricului in portofel si stergerea in bloc
   nu exista inca.
+- **2026-12-09 (import xlsx in portofel, in lucru)**: reguli confirmate de utilizator: (1) fiecare termen din formula
+  unui rand devine o miscare, bacsisul se lipeste de comanda dinaintea lui; (2) ziua se ia din eticheta cand numarul
+  de zile se potriveste cu numarul de plati, altfel **13 ale lunii** (ales de utilizator, ca miscarile fara zi sa fie
+  usor de recunoscut); (3) contul vine din prescurtarea din eticheta, altfel „Neatribuit (import)”. In plus: randurile
+  din Datorii devin transferuri catre „Imprumuturi si depozite (import)” (suma negativa = bani intorsi), veniturile
+  vin din formulele soldurilor, lunile de dupa ultima cu cheltuieli nu se importa. Scaderile din formulele soldurilor
+  (10 in fisierul real: ajustari mici si doua sume mari din 2024, inca nelamurite) **se pastreaza** ca venituri
+  negative in categoria „Ajustari (import)”, cu nota „ajustare de lamurit” (cerut de utilizator; asa venitul lunii
+  ramane cel din foaie). Ziua unui venit se ia din numele randului cand are tot atatea numere cati termeni are
+  formula („cash 22-8” = 22 si 8; „chirie 12” = 12), altfel 13. Conturile
+  create de import pornesc cu sold 0 la data importului, deci istoricul nu schimba soldurile de azi. Fiecare miscare
+  are `source = 'import'` si `import_ref` (luna, celula, numarul platii); importul se sterge in bloc
+  (`delete_imported`) si se reia; jurnalul primeste o linie pe import, nu una pe miscare. Cod: `app/js/import.js`,
+  cardul „Import din fisierul xlsx” din portofel, `supabase/migrations/0004_import.sql` (rulat de utilizator; `tools/e2e.sh` trece, inclusiv sectiunea de import).
+  Masurat pe fisierul real (`tools/selftest.sh`): 80 de luni, 7.096 miscari, cheltuielile si veniturile fiecarei luni egale cu foaia; doar
+  988 au zi citita din eticheta si doar 227 au cont recunoscut, restul merg pe 13 si pe „Neatribuit (import)”.
+  Urmeaza: vederea „Ca in Excel” in portofel, cu scriere (ceruta de utilizator). Cardul de credit se discuta intr-o
+  sesiune separata.

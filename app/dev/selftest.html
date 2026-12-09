@@ -16,6 +16,7 @@
   <script src="../js/chelt.js"></script>
   <script src="../js/demo.js"></script>
   <script src="../js/charts.js"></script>
+  <script src="../js/import.js"></script>
   <script src="../js/ui.js"></script>
   <script>
     (async function () {
@@ -54,6 +55,24 @@
         });
         check(name + ': grafice desenate fara valori stricate', bad.length === 0, bad.join(', ') || (picks.length + ' filtre, ' + drawn + ' desene'));
       }
+      // Importul: planul de miscari trebuie sa dea, luna de luna, exact totalul cheltuit si veniturile incasate din foaie.
+      function importCheck(name, d) {
+        var p = B.importer.plan(d), s = p.stats, perMonth = {}, incomeBad = 0;
+        p.movements.forEach(function (mv) { if (mv.kind === 'income') perMonth[mv.month] = (perMonth[mv.month] || 0) + mv.amount; });
+        d.months.forEach(function (m) {
+          if (perMonth[m.key] === undefined) return;
+          var expected = m.incomes.reduce(function (t, i) { return t + (i.received ? i.amount : 0); }, 0);
+          if (Math.abs(perMonth[m.key] - expected) > 0.011) incomeBad++;
+        });
+        var bad = p.movements.filter(function (mv) { return !(mv.amount !== 0) || mv.tip < 0 || !/^\d{4}-\d{2}-\d{2}$/.test(mv.date) || (mv.kind === 'transfer' && !(mv.amount > 0)); }).length;
+        check(name + ': import, totalul fiecarei luni egal cu foaia', s.badMonths.length === 0, s.badMonths.join(', '));
+        check(name + ': import, veniturile fiecarei luni egale cu foaia', incomeBad === 0, String(incomeBad));
+        check(name + ': import, nicio miscare invalida', bad === 0, String(bad));
+        log.push(name + ': import ' + JSON.stringify({ luni: s.months, miscari: p.movements.length, cheltuieli: s.expense, venituri: s.income, transferuri: s.transfer,
+          cuZiDinEticheta: s.realDay, pe13: s.defaultDay, faraCont: s.unassigned, cuBacsis: s.tips, ajustari: s.adjustments, venituriCuZi: s.incomeRealDay,
+          prescurtari: p.codes, randuriDeVenit: Object.keys(p.incomeAccounts).length }));
+        return p;
+      }
       function showCharts(d) {
         var p = new URLSearchParams(location.search);
         if (!p.has('show')) return;
@@ -90,6 +109,9 @@
         check('demo: fara avertismente', s.avertismente.length === 0, s.avertismente.join(' | '));
         check('demo: averea in EUR citita', demo.months.filter(function (m) { return m.recon.netWorthEur !== null; }).length === 17);
         chartsCheck('demo', demo);
+        var seg = B.importer.segments('magazin rf12.14.20 bm.17.25', 'magazin', { rf: 1, bm: 1 });
+        check('import: zile si prescurtari din eticheta', seg.length === 2 && seg[0].code === 'rf' && seg[0].days.join() === '12,14,20' && seg[1].code === 'bm' && seg[1].days.join() === '17,25', JSON.stringify(seg));
+        importCheck('demo', demo);
         showCharts(demo);
         log.push('demo: ' + JSON.stringify(s));
 
@@ -110,6 +132,7 @@
             }).join(', '));
           log.push('fisier: luni cu avere totala ' + d.months.filter(function (m) { return m.recon.netWorthEur !== null; }).length + ', cu bani in conturi ' + d.months.filter(function (m) { return m.recon.cashEur !== null; }).length);
           chartsCheck('fisier', d);
+          importCheck('fisier', d);
           showCharts(d);
           log.push('fisier (' + ms + ' ms): ' + JSON.stringify(r));
         }
