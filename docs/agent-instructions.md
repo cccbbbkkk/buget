@@ -73,3 +73,5 @@ bazei si nici cheia secreta, si nu le cere: schimbarile de schema se scriu ca fi
 `supabase/migrations/` si le ruleaza utilizatorul in SQL Editor. Fara cont in proiect, asistentul poate verifica doar
 ce nu cere login (pagina se incarca, proiectul raspunde); restul il confirma utilizatorul. Adresele permise pentru
 linkul de login se seteaza in Supabase la Authentication -> URL Configuration.
+Ecranul de dupa login se verifica vizual cu `app/dev/portofel-preview.html` (Supabase inlocuit cu un fals cu date
+fictive; `?edit` deschide formularul de cont), prin captura de ecran in Edge fara interfata.

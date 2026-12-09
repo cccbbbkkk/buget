@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="ro">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Buget - previzualizare portofel (date fictive)</title>
+  <link rel="stylesheet" href="../css/app.css">
+</head>
+<body>
+  <!-- Previzualizare fara server: inlocuieste biblioteca Supabase cu un fals care raspunde cu date fictive,
+       ca ecranul de dupa login sa poata fi verificat vizual (?edit deschide formularul de cont). Nu scrie nicaieri. -->
+  <header class="top">
+    <h1>Buget <span>portofel (previzualizare, date fictive)</span></h1>
+    <div class="source"><span id="who"></span><button type="button" id="btn-logout" hidden>Iesi din cont</button></div>
+  </header>
+  <main>
+    <p id="message" class="note" role="status" hidden></p>
+    <div id="view"></div>
+  </main>
+  <script>
+    (function () {
+      var U1 = 'u-1', U2 = 'u-2', W = 'w-1';
+      var data = {
+        wallet_members: [
+          { wallet_id: W, user_id: U1, display_name: 'Ana', role: 'admin', wallets: { id: W, name: 'Familia' } },
+          { wallet_id: W, user_id: U2, display_name: 'Dan', role: 'member', wallets: { id: W, name: 'Familia' } }],
+        accounts: [
+          { id: 'a1', name: 'Card salariu', type: 'current', currency: 'RON', owner_user_id: U1, initial_balance: 4200, initial_balance_date: '2026-12-01', active: true },
+          { id: 'a2', name: 'Plic acasa', type: 'cash', currency: 'RON', owner_user_id: null, initial_balance: 800, initial_balance_date: '2026-12-01', active: true },
+          { id: 'a3', name: 'Plic vacanta', type: 'fx_cash', currency: 'EUR', owner_user_id: null, initial_balance: 500, initial_balance_date: '2026-12-01', active: true },
+          { id: 'a4', name: 'Card vechi', type: 'credit_card', currency: 'RON', owner_user_id: U2, initial_balance: 0, initial_balance_date: '2026-11-01', active: false }],
+        account_balances: [{ account_id: 'a1', balance: 3954.1 }, { account_id: 'a2', balance: 655 }, { account_id: 'a3', balance: 500 }, { account_id: 'a4', balance: -120.5 }],
+        categories: [{ id: 'c1', name: 'Hrana', kind: 'expense', active: true }, { id: 'c2', name: 'Sanatate', kind: 'expense', active: true }, { id: 'c3', name: 'Cadouri', kind: 'expense', active: true }],
+        tags: [{ id: 't1', name: 'gospodaria bunicilor', active: true }, { id: 't2', name: 'vacanta', active: true }],
+        transactions: [
+          { id: 'x1', date: '2026-12-08', amount: 145.9, tip: 0, merchant: 'magazin a', note: null, account_id: 'a1', category_id: 'c1', transaction_tags: [] },
+          { id: 'x2', date: '2026-12-07', amount: 95, tip: 5, merchant: 'livrare', note: 'cina', account_id: 'a1', category_id: 'c1', transaction_tags: [] },
+          { id: 'x3', date: '2026-12-05', amount: 145, tip: 0, merchant: 'farmacie', note: null, account_id: 'a2', category_id: 'c2', transaction_tags: [{ tag_id: 't1' }] }]
+      };
+      function query(table) {
+        var q = { then: function (ok) { return Promise.resolve({ data: data[table] || [], error: null }).then(ok); } };
+        ['select', 'eq', 'is', 'in', 'order', 'limit', 'insert', 'update', 'delete', 'single'].forEach(function (m) { q[m] = function () { return q; }; });
+        return q;
+      }
+      window.supabase = { createClient: function () {
+        return {
+          from: query,
+          rpc: function () { return Promise.resolve({ data: W, error: null }); },
+          auth: {
+            onAuthStateChange: function (cb) { setTimeout(function () { cb('INITIAL_SESSION', { user: { id: U1, email: 'ana@exemplu.ro' } }); }, 0); },
+            signOut: function () { return Promise.resolve({}); }
+          }
+        };
+      } };
+      window.Buget = { config: { supabaseUrl: 'x', supabaseKey: 'x' } };
+    })();
+  </script>
+  <script src="../js/portofel.js"></script>
+  <script>
+    if (new URLSearchParams(location.search).has('edit')) {
+      setTimeout(function () { var b = document.querySelector('#conturi tbody button'); if (b) b.click(); }, 300);
+    }
+    if (new URLSearchParams(location.search).has('tx')) {
+      setTimeout(function () { var rows = document.querySelectorAll('td.actions button'); if (rows.length) rows[rows.length - 2].click(); }, 300);
+    }
+  </script>
+</body>
+</html>

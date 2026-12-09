@@ -114,3 +114,20 @@ Din validarea modelului v0.1 pe dump (2026-11-20, detalii in `analiza-chelt.md`,
   conturi, categorii, tranzactii, jurnal, politici de acces pe rand), rulata de utilizator in SQL Editor; ecranul
   `app/portofel.html` = login, creare portofel, introducerea si stergerea unei cheltuieli. Biblioteca Supabase este
   copiata in `app/vendor/` (fara CDN). Neverificat de asistent: tot ce cere login (nu are cont in proiect).
+- **2026-12-04 (confirmat de utilizator)**: migrarea `0001_portofel.sql` a rulat cu succes; loginul cu link pe
+  e-mail, crearea portofelului si adaugarea unei cheltuieli din contul „Numerar” functioneaza pe adresa publicata.
+  Urmeaza, in ordine propusa: conturi (adaugare / editare), invitarea celui de-al doilea membru.
+- **2026-12-09 (precizari ale utilizatorului)**: conturile nu se definesc toate de la inceput: se adauga si se
+  modifica oricand, **oricate** (inclusiv mai multe portofele de numerar); aplicatia trebuie sa arate in orice moment
+  **ce bani sunt si unde**; **numarul de membri nu este limitat**; etichetele multiple pe cheltuiala (C4) servesc si
+  la gruparea cheltuielilor facute pentru **alta gospodarie** (cadouri, sanatate etc.).
+- **2026-12-09 (portofel, pasul 2)**: `supabase/migrations/0002_conturi_etichete.sql` (sold de pornire + data lui pe
+  cont, vederea `account_balances`, `tags`, `transaction_tags`); in `app/portofel.html`: adaugare / modificare /
+  dezactivare conturi, sold pe cont si total pe moneda, etichete la introducerea cheltuielii. Regula de sold: se
+  aduna doar tranzactiile din ziua soldului de pornire sau de dupa (propunerea A12, aplicata la conturile noi).
+  Verificat de asistent doar vizual, cu date fictive (`app/dev/portofel-preview.html`); salvarea reala o confirma
+  utilizatorul. Lipsesc inca veniturile si transferurile intre conturi, deci soldul doar scade.
+- **2026-12-09 (corectarea cheltuielilor)**: o cheltuiala introdusa gresit se poate **corecta** (suma, data, cont,
+  categorie, comerciant, bacsis, nota, etichete), nu doar sterge; efectul se vede in luna ei si in solduri. Soldurile
+  nu se stocheaza (nici cele de inceput de luna): se recalculeaza la fiecare afisare, deci o corectura se propaga
+  singura. Cerut de utilizator; acceptat de el ca o inregistrare veche poate lipsi din lista ultimelor 50.

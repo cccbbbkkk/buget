@@ -101,3 +101,16 @@ a { color: var(--series); }
 button.primary { background: var(--series); border-color: var(--series); color: #ffffff; min-height: 42px; font-weight: 600; }
 button:disabled { opacity: 0.5; cursor: default; }
 .note.error { background: transparent; border: 1px solid var(--critical); }
+
+/* conturi si etichete */
+.field.wide { grid-column: 1 / -1; }
+.field.check { flex-direction: row; align-items: center; gap: 8px; grid-column: 1 / -1; }
+.field.check input { width: auto; min-height: 0; }
+.form.boxed { border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; margin-top: 12px; }
+button.chip.toggle { min-height: 32px; padding: 4px 12px; border-radius: 999px; font-size: 14px; }
+button.chip.toggle[aria-pressed="true"] { background: var(--series); border-color: var(--series); color: #ffffff; }
+tr.inactive td { color: var(--text-2); }
+td.neg { color: var(--critical); }
+
+td.actions { white-space: nowrap; }
+td.actions button { margin-right: 4px; }
