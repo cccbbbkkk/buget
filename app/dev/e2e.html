@@ -18,6 +18,8 @@
   <script src="../js/demo.js"></script>
   <script src="../js/import.js"></script>
   <script src="../js/bridge.js"></script>
+  <script src="../js/xlsxwrite.js"></script>
+  <script src="../js/export.js"></script>
   <script>
     (async function () {
       var log = [], failed = 0;
@@ -27,6 +29,7 @@
         var d = new Date(Date.now() + offset * 86400000);
         return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
       }
+      var B = window.Buget;
       var params = new URLSearchParams(location.search);
       var cfg = window.Buget.config;
       var db = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });
@@ -280,6 +283,22 @@
         } else {
           log.push('     (primirea invitatiei nu s-a testat: lipseste data/private/test-account-2.txt)');
         }
+
+        // 14. exportul in xlsx: tot portofelul, citit in pagini, ajunge in fisier si se citeste inapoi
+        var exp = await B.exporter.collect(db, wallet, null, 100); // pagini mici, ca citirea in pagini sa fie folosita
+        var txAll = await db.from('transactions').select('id', { count: 'exact', head: true }).eq('wallet_id', wallet);
+        var accAll = await db.from('accounts').select('id', { count: 'exact', head: true }).eq('wallet_id', wallet);
+        var auditAll = await db.from('audit_log').select('id', { count: 'exact', head: true }).eq('wallet_id', wallet);
+        check('export: toate miscarile (si cele sterse), conturile si jurnalul', exp.transactions.length === txAll.count && exp.accounts.length === accAll.count && exp.audit.length === auditAll.count,
+          exp.transactions.length + '/' + txAll.count + ' miscari, ' + exp.accounts.length + '/' + accAll.count + ' conturi, ' + exp.audit.length + '/' + auditAll.count + ' jurnal');
+        var expBuf = await (await B.xlsxWrite.build(B.exporter.sheets(exp, { walletName: 'test', exportedAt: Date.now() }))).arrayBuffer();
+        var expMis = await B.xlsx.readWorkbook(expBuf, 'Miscari');
+        check('export: foaia Miscari are cate un rand pe miscare', expMis.maxRow === exp.transactions.length + 1, (expMis.maxRow - 1) + ' randuri');
+        var oneTx = exp.transactions.filter(function (t) { return t.id === made.tx[0]; })[0], oneRow = null;
+        for (var er = 2; er <= expMis.maxRow; er++) { var c20 = expMis.cells.get(B.xlsx.key(er, 20)); if (c20 && c20.v === made.tx[0]) { oneRow = er; break; } }
+        check('export: miscarea de test are suma si contul din baza', !!oneTx && !!oneRow &&
+          expMis.cells.get(B.xlsx.key(oneRow, 3)).v === Number(oneTx.amount) &&
+          expMis.cells.get(B.xlsx.key(oneRow, 21)).v === oneTx.account_id, oneRow ? 'randul ' + oneRow : 'negasita');
       } catch (err) {
         failed++; log.push('EXCEPTIE: ' + (err && err.message ? err.message : err));
       }

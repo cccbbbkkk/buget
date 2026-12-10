@@ -252,3 +252,11 @@ Din validarea modelului v0.1 pe dump (2026-11-20, detalii in `analiza-chelt.md`,
   jos in `index.html` si `portofel.html` si, pe site, verifica `version.json` (ocolind memoria browserului) la deschidere
   si la revenirea in pagina: daca s-a publicat alt commit, ofera „Reincarca pagina”. Publicarea ruleaza acum la orice
   push pe main (inainte doar cand se schimba `app/`), ca subsolul sa arate mereu ultimul commit.
+- **2026-12-10 (export / backup in xlsx)**: cerut de utilizator (backup din cand in cand, eventuala mutare pe alta
+  infrastructura; xlsx preferat). Cardul „Export (backup) in xlsx” din portofel descarca un fisier facut in browser
+  (`js/xlsxwrite.js`, fara biblioteci) cu foile Despre, Miscari, Conturi, Categorii, Etichete, Constatari lunare, Membri,
+  Jurnal. Intra toate randurile, si cele sterse logic (coloana „Sters la”); numele apar in clar, iar id-urile din baza
+  raman la sfarsitul fiecarei foi, ca datele sa poata fi refacute. Datele sunt celule simple (fara formule), datele
+  calendaristice sunt date Excel. Importul inapoi dintr-un astfel de fisier nu exista inca (de facut la nevoie).
+  Verificat: autotest (fisierul se citeste inapoi), test cap-coada pe baza reala, pachetul validat cu .NET; neverificat
+  deschiderea in Excel (nu exista Excel pe masina de lucru).

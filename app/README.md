@@ -45,6 +45,8 @@ Daca ceva nu este recunoscut, tabul „Verificari” spune ce lipseste.
 | `js/demo.js` | date demonstrative fictive, in aceeasi forma ca foaia reala |
 | `js/store.js` | pastrarea locala a ultimului fisier |
 | `js/bridge.js` | puntea portofel -> analiza: reface din miscarile si constatarile din baza setul de date al taburilor de analiza (`index.html?sursa=portofel`) |
+| `js/xlsxwrite.js` | scriitor minimal de .xlsx (ZIP + foi cu antet fixat, filtru, numere si date), fara biblioteci |
+| `js/export.js` | exportul (backup) intregului portofel in .xlsx: o foaie pe tabel, si randurile sterse, cu id-urile din baza |
 | `js/version.js` | versiunea publicata (in repo `null`; o rescrie workflow-ul de publicare, impreuna cu `version.json`) |
 | `js/footer.js` | subsolul paginii: commitul publicat si, pe site, anuntul cand s-a publicat altul („Reincarca pagina”) |
 | `js/import.js` | importul foii in portofel: planul de miscari si de constatari lunare (solduri, curs, avere), scrierea in transe, stergerea in bloc |

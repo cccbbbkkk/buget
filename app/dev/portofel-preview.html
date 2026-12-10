@@ -62,6 +62,8 @@
   <script src="../js/formula.js"></script>
   <script src="../js/chelt.js"></script>
   <script src="../js/import.js"></script>
+  <script src="../js/xlsxwrite.js"></script>
+  <script src="../js/export.js"></script>
   <script src="../js/demo.js"></script>
   <script src="../js/charts.js"></script>
   <script src="../js/portofel.js"></script>
@@ -78,6 +80,7 @@
     if (new URLSearchParams(location.search).has('membri')) setTimeout(function () { var s = document.querySelector('#membri summary'); s.click(); document.querySelectorAll('section.card').forEach(function (c) { if (c.id !== 'membri') c.hidden = true; }); }, 400);
     // ?goale: cardul de import cu conturile fara miscari (aici „Card vechi”), restul ascunse
     if (new URLSearchParams(location.search).has('goale')) setTimeout(function () { var s = document.querySelector('#import summary'); s.click(); document.querySelectorAll('section.card').forEach(function (c) { if (c.id !== 'import') c.hidden = true; }); }, 400);
+    if (new URLSearchParams(location.search).has('export')) setTimeout(function () { var s = document.querySelector('#export summary'); s.click(); document.querySelectorAll('section.card').forEach(function (c) { if (c.id !== 'export') c.hidden = true; }); }, 400);
     if (new URLSearchParams(location.search).has('parola')) setTimeout(function () { document.getElementById('btn-password').click(); }, 400);
     if (new URLSearchParams(location.search).has('import')) {
       setTimeout(function () { Buget.portofel.previewImport(Buget.chelt.analyze(Buget.demo.build()), 'date demonstrative'); document.getElementById('import').scrollIntoView(); }, 300);

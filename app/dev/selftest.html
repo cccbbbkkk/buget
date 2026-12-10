@@ -18,11 +18,57 @@
   <script src="../js/charts.js"></script>
   <script src="../js/import.js"></script>
   <script src="../js/bridge.js"></script>
+  <script src="../js/xlsxwrite.js"></script>
+  <script src="../js/export.js"></script>
   <script src="../js/ui.js"></script>
   <script>
     (async function () {
       var B = window.Buget, log = [], failed = 0;
       function check(name, ok, detail) { if (!ok) failed++; log.push((ok ? 'OK   ' : 'FAIL ') + name + (detail ? ' -> ' + detail : '')); }
+      // Exportul: un portofel fictiv trece prin foile exportului si prin scriitorul xlsx, apoi se citeste inapoi.
+      async function exportCheck() {
+        var U = 'u-1', A1 = 'a-1', A2 = 'a-2', C1 = 'c-1', T1 = 't-1';
+        var data = {
+          members: [{ user_id: U, display_name: 'Ana', role: 'admin', created_at: '2026-01-02T10:00:00Z' }],
+          accounts: [
+            { id: A1, name: 'Card & „economii” <1>', type: 'current', currency: 'RON', owner_user_id: U, initial_balance: 100, initial_balance_date: '2026-01-01', active: true, sort_order: 0, created_at: '2026-01-01T08:00:00Z', deleted_at: null },
+            { id: A2, name: 'Plic EUR', type: 'fx_cash', currency: 'EUR', owner_user_id: null, initial_balance: 0, initial_balance_date: '2026-01-01', active: false, sort_order: 1, created_at: '2026-01-01T08:00:00Z', deleted_at: null }],
+          balances: [{ account_id: A1, balance: 52.5 }, { account_id: A2, balance: 10 }],
+          categories: [{ id: C1, name: 'Hrană', kind: 'expense', sort_order: 0, active: true }],
+          tags: [{ id: T1, name: 'vacanta', active: true }],
+          transactions: [
+            { id: 'x-1', kind: 'expense', date: '2026-02-03', amount: 45.5, tip: 2, account_id: A1, to_account_id: null, to_amount: null, category_id: C1, merchant: 'magazin', note: 'linia 1\nlinia 2', source: 'manual', import_ref: null, created_by: U, created_at: '2026-02-03T09:15:00Z', updated_at: '2026-02-03T09:15:00Z', deleted_at: null },
+            { id: 'x-2', kind: 'transfer', date: '2026-02-04', amount: 50, tip: 0, account_id: A1, to_account_id: A2, to_amount: 10, category_id: null, merchant: null, note: '=1+1', source: 'import', import_ref: '2026-02 C7', created_by: 'u-vechi', created_at: '2026-02-04T09:15:00Z', updated_at: '2026-02-04T09:15:00Z', deleted_at: '2026-02-05T00:00:00Z' }],
+          transactionTags: [{ transaction_id: 'x-1', tag_id: T1 }],
+          snapshots: [{ id: 's-1', month: '2026-02-01', kind: 'net_worth_eur', label: null, account_id: null, amount: 1234.5678, expected: null, sort_order: 0, source: 'import', import_ref: '2026-02' }],
+          audit: [{ id: 7, at: '2026-02-03T09:15:00Z', user_id: U, table_name: 'transactions', action: 'insert', row_id: 'x-1', old_row: null, new_row: { amount: 45.5 } }]
+        };
+        var sheets = B.exporter.sheets(data, { walletName: 'Familia', exportedAt: Date.UTC(2026, 1, 10), exportedBy: 'Ana', version: 'abc1234' });
+        check('export: foile', sheets.map(function (s) { return s.name; }).join() === 'Despre,Miscari,Conturi,Categorii,Etichete,Constatari lunare,Membri,Jurnal');
+        var blob = await B.xlsxWrite.build(sheets), buf = await blob.arrayBuffer();
+        var mis = await B.xlsx.readWorkbook(buf, 'Miscari'), K = B.xlsx.key;
+        var v = function (wb, r, c) { var x = wb.cells.get(K(r, c)); return x ? x.v : null; };
+        check('export: fisierul are 8 foi si se citeste inapoi', mis.sheetNames.length === 8 && mis.sheetName === 'Miscari', mis.sheetNames.join());
+        check('export: antet si randuri', v(mis, 1, 1) === 'Data' && mis.maxRow === 3, mis.maxRow);
+        check('export: data ca data Excel', v(mis, 2, 1) === B.xlsxWrite.excelDate('2026-02-03') && v(mis, 2, 1) === 46056, v(mis, 2, 1));
+        check('export: suma, bacsis, total', v(mis, 2, 3) === 45.5 && v(mis, 2, 4) === 2 && v(mis, 2, 5) === 47.5);
+        check('export: nume de cont cu & „ ” < > in clar', v(mis, 2, 7) === 'Card & „economii” <1>', v(mis, 2, 7));
+        check('export: categorie cu diacritice, nota pe doua randuri, eticheta', v(mis, 2, 10) === 'Hrană' && v(mis, 2, 12) === 'linia 1\nlinia 2' && v(mis, 2, 13) === 'vacanta');
+        check('export: transfer cu destinatie si suma in EUR', v(mis, 3, 2) === 'Transfer' && v(mis, 3, 8) === 'Plic EUR' && v(mis, 3, 9) === 10);
+        check('export: textul care incepe cu = ramane text, nu formula', v(mis, 3, 12) === '=1+1' && mis.formulaCount === 0);
+        check('export: randul sters are data stergerii, autorul plecat apare ca „fost membru”', typeof v(mis, 3, 19) === 'number' && v(mis, 3, 16) === 'fost membru');
+        var con = await B.xlsx.readWorkbook(buf, 'Conturi');
+        check('export: conturi cu felul in clar, „comun”, sold la export', v(con, 2, 2) === 'Cont curent' && v(con, 3, 4) === 'comun' && v(con, 2, 7) === 52.5 && v(con, 3, 8) === 'Nu');
+        var cst = await B.xlsx.readWorkbook(buf, 'Constatari lunare');
+        check('export: constatare cu 4 zecimale', v(cst, 2, 2) === 'Avere totala in EUR' && v(cst, 2, 5) === 1234.5678);
+        var jur = await B.xlsx.readWorkbook(buf, 'Jurnal');
+        check('export: jurnal cu valorile in JSON', v(jur, 2, 7) === '{"amount":45.5}' && v(jur, 2, 2) === 'Ana');
+        check('export: numele fisierului', B.exporter.fileName('Familia Pop-Ionescu', Date.UTC(2026, 1, 10, 12)) === 'buget-familia-pop-ionescu-2026-02-10.xlsx',
+          B.exporter.fileName('Familia Pop-Ionescu', Date.UTC(2026, 1, 10, 12)));
+        if (new URLSearchParams(location.search).has('salveaza')) {
+          var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'export-test.xlsx'; document.body.appendChild(a); a.click();
+        }
+      }
       function summary(d) {
         return {
           foaie: d.meta.sheetName, luni: d.months.length, prima: d.meta.firstMonth, ultima: d.meta.lastMonth,
@@ -204,6 +250,7 @@
         check('import: zile si prescurtari din eticheta', seg.length === 2 && seg[0].code === 'rf' && seg[0].days.join() === '12,14,20' && seg[1].code === 'bm' && seg[1].days.join() === '17,25', JSON.stringify(seg));
         var G = B.importer.accountGroup, groups = ['ion 11', 'ion 3', 'cash 22-8', 'lichid depo ron5.17', 'depo ron 16', 'retur magazin 21 x 6', 'Retururi', 'cc eur +320', 'bonuri ana'].map(G);
         check('import: randurile de venit se unesc pe nume, fara zile si sume', groups.join('|') === 'ion|ion|cash|lichid depo ron|depo ron|retururi|retururi|cc eur|bonuri ana', groups.join('|'));
+        await exportCheck();
         bridgeCheck('demo', demo, importCheck('demo', demo));
         showCharts(demo);
         log.push('demo: ' + JSON.stringify(s));

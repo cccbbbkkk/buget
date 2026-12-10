@@ -734,7 +734,42 @@
         !isAdmin ? el('p', { class: 'muted' }, 'Doar administratorul portofelului poate invita sau scoate membri.') : null));
   }
 
-  function viewMain() { return [state.showPassword ? passwordCard() : null, entryCard(), accountsCard(), chartsCard(), listCard(), membersCard(), importCard()]; }
+  // ---------------------------------------------------------------- export (backup)
+  function exportCard() {
+    if (!B.exporter) return null;
+    var status = el('p', { class: 'muted', role: 'status' });
+    async function doExport(ev) {
+      if (state.busy) return;
+      var button = ev.target;
+      state.busy = true; button.disabled = true; message('');
+      try {
+        var v = B.version;
+        var res = await B.exporter.run(db, state.wallet, {
+          exportedBy: state.member ? state.member.display_name : '',
+          version: v ? v.short + ' (' + v.message + ')' : null
+        }, function (text) { status.textContent = text; });
+        var url = URL.createObjectURL(res.blob);
+        var a = el('a', { href: url, download: res.fileName });
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+        var d = res.data;
+        status.textContent = 'Am descarcat „' + res.fileName + '”: ' + d.transactions.length + ' miscari, ' + d.accounts.length + ' conturi, ' +
+          d.snapshots.length + ' constatari lunare, ' + d.audit.length + ' linii de jurnal.';
+      } catch (err) {
+        status.textContent = '';
+        message('Exportul nu a reusit: ' + explain(err), true);
+      } finally { state.busy = false; button.disabled = false; }
+    }
+    return el('section', { class: 'card', id: 'export' }, el('details', null,
+      el('summary', null, el('strong', null, 'Export (backup) in xlsx')),
+      el('p', { class: 'muted' }, 'Descarca tot portofelul intr-un fisier Excel, cate o foaie pentru miscari, conturi, categorii, etichete, ' +
+        'constatari lunare, membri si jurnal. Intra si randurile sterse (marcate „Sters la”), iar id-urile din baza raman, ' +
+        'ca datele sa poata fi refacute oriunde. Fisierul se face in browser; pastreaza-l intr-un loc sigur, contine toate sumele.'),
+      el('p', null, el('button', { type: 'button', class: 'primary', onclick: doExport }, 'Descarca tot portofelul (.xlsx)')),
+      status));
+  }
+
+  function viewMain() { return [state.showPassword ? passwordCard() : null, entryCard(), accountsCard(), chartsCard(), listCard(), membersCard(), exportCard(), importCard()]; }
 
   // ---------------------------------------------------------------- date
   async function loadData() {
