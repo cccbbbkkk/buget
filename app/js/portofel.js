@@ -558,7 +558,7 @@
     }
     async function doRemove() {
       if (state.busy) return;
-      if (!window.confirm('Stergi definitiv cele ' + nf0.format(state.importCount) + ' miscari venite din import, impreuna cu soldurile lunare aduse din foaie? Cele introduse de mana si conturile raman.')) return;
+      if (!window.confirm('Stergi definitiv cele ' + nf0.format(state.importCount) + ' miscari venite din import, impreuna cu soldurile lunare aduse din foaie? Cele introduse de mana raman. Conturile ramase goale ti le arat apoi, ca sa le poti sterge.')) return;
       state.busy = true; message('');
       try {
         var n = await I.remove(db, state.wallet.id);
@@ -566,11 +566,39 @@
       } catch (err) { message(explain(err), true); } finally { state.busy = false; }
     }
 
+    // Dupa stergerea importului raman conturile pe care le crease; aici pot fi sterse odata, ca importul nou sa nu le dubleze.
+    function emptyAccountsBox() {
+      var list = state.emptyAccounts || [];
+      if (state.importCount > 0 || !list.length) return null;
+      var boxes = list.map(function (a) { return el('input', { type: 'checkbox', checked: true, value: a.id }); });
+      async function doClean() {
+        if (state.busy) return;
+        var ids = boxes.filter(function (b) { return b.checked; }).map(function (b) { return b.value; });
+        if (!ids.length) return message('Bifeaza conturile de sters.', true);
+        if (!window.confirm('Stergi ' + ids.length + ' conturi fara nicio miscare?')) return;
+        state.busy = true; message('');
+        try {
+          var res = await db.from('accounts').update({ deleted_at: new Date().toISOString() }).in('id', ids);
+          if (res.error) throw res.error;
+          await refresh('Sterse ' + ids.length + ' conturi goale.');
+        } catch (err) { message(explain(err), true); } finally { state.busy = false; }
+      }
+      return el('div', { class: 'note' },
+        el('p', null, el('strong', null, list.length + (list.length === 1 ? ' cont nu are' : ' conturi nu au') + ' nicio miscare si sold de pornire 0'),
+          ' (de obicei raman de la un import sters). Sterge-le inainte de importul nou, ca sa nu ai conturi dublate; ' +
+          'debifeaza-le pe cele pe care vrei sa le pastrezi.'),
+        el('ul', { style: 'list-style:none;padding-left:0' }, list.map(function (a, i) {
+          return el('li', null, el('label', null, boxes[i], ' ' + a.name + ' (' + a.currency + (a.active ? '' : ', inactiv') + ')'));
+        })),
+        el('p', null, el('button', { type: 'button', class: 'danger', onclick: doClean }, 'Sterge conturile bifate')));
+    }
+
     var body = [
       el('p', { class: 'muted' }, 'Aduce in portofel istoricul din foaia de buget: cheltuielile (fiecare plata din formula devine o miscare), ' +
         'veniturile si transferurile. Miscarile importate raman marcate si pot fi sterse toate odata, ca importul sa poata fi reluat.'),
       state.importCount > 0 ? el('p', null, 'In portofel sunt ', el('strong', null, nf0.format(state.importCount)), ' miscari venite din import. ',
         el('button', { type: 'button', class: 'danger', onclick: doRemove }, 'Sterge tot ce a venit din import')) : null,
+      emptyAccountsBox(),
       el('label', { class: 'field', style: 'max-width:420px' }, 'Fisierul xlsx (este citit in browser; in baza ajung doar miscarile)',
         el('input', { type: 'file', accept: '.xlsx', onchange: function (ev) { readFile(ev.target.files[0]); } }))
     ];
@@ -738,6 +766,23 @@
     state.transactions = results[5].data;
     state.monthTx = results[6].data;
     state.importCount = results[7].count || 0;
+    state.emptyAccounts = state.importCount ? [] : await emptyAccounts(w);
+  }
+
+  // Conturile fara nicio miscare (nici stearsa), fara constatari lunare si cu sold de pornire 0: de obicei ramase dupa
+  // stergerea unui import. Se cauta doar cand nu exista import, ca interogarea sa ramana mica. O eroare nu opreste pagina.
+  async function emptyAccounts(w) {
+    try {
+      var res = await Promise.all([
+        db.from('transactions').select('account_id, to_account_id').eq('wallet_id', w).limit(20000),
+        db.from('balance_snapshots').select('account_id').eq('wallet_id', w).not('account_id', 'is', null).limit(20000)
+      ]);
+      if (res[0].error || res[1].error) return [];
+      var used = {};
+      res[0].data.forEach(function (t) { used[t.account_id] = true; if (t.to_account_id) used[t.to_account_id] = true; });
+      res[1].data.forEach(function (s) { used[s.account_id] = true; });
+      return state.accounts.filter(function (a) { return !used[a.id] && Number(a.initial_balance) === 0; });
+    } catch (e) { return []; }
   }
 
   async function load() {

@@ -41,7 +41,7 @@
       };
       function query(table) {
         var q = { then: function (ok) { return Promise.resolve({ data: data[table] || [], error: null }).then(ok); } };
-        ['select', 'eq', 'gte', 'is', 'in', 'order', 'limit', 'insert', 'update', 'delete', 'single'].forEach(function (m) { q[m] = function () { return q; }; });
+        ['select', 'eq', 'gte', 'is', 'in', 'not', 'order', 'limit', 'insert', 'update', 'delete', 'single'].forEach(function (m) { q[m] = function () { return q; }; });
         return q;
       }
       window.supabase = { createClient: function () {
@@ -76,6 +76,8 @@
       setTimeout(function () { var rows = document.querySelectorAll('td.actions button'); if (rows.length) rows[0].click(); }, 300);
     }
     if (new URLSearchParams(location.search).has('membri')) setTimeout(function () { var s = document.querySelector('#membri summary'); s.click(); document.querySelectorAll('section.card').forEach(function (c) { if (c.id !== 'membri') c.hidden = true; }); }, 400);
+    // ?goale: cardul de import cu conturile fara miscari (aici „Card vechi”), restul ascunse
+    if (new URLSearchParams(location.search).has('goale')) setTimeout(function () { var s = document.querySelector('#import summary'); s.click(); document.querySelectorAll('section.card').forEach(function (c) { if (c.id !== 'import') c.hidden = true; }); }, 400);
     if (new URLSearchParams(location.search).has('parola')) setTimeout(function () { document.getElementById('btn-password').click(); }, 400);
     if (new URLSearchParams(location.search).has('import')) {
       setTimeout(function () { Buget.portofel.previewImport(Buget.chelt.analyze(Buget.demo.build()), 'date demonstrative'); document.getElementById('import').scrollIntoView(); }, 300);

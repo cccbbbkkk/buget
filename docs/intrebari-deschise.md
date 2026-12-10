@@ -242,3 +242,8 @@ Din validarea modelului v0.1 pe dump (2026-11-20, detalii in `analiza-chelt.md`,
   alegerea se tine in browser si o foloseste si pagina de situatii. Administratorul poate scoate un membru (nu pe sine);
   miscarile raman. Verificat in testul cap-coada cu un al doilea cont de test (`data/private/test-account-2.txt`):
   primirea, drepturile de membru obisnuit, scoaterea din portofel.
+- **2026-12-10 (conturi ramase dupa stergerea importului)**: semnalat de utilizator: „Sterge tot ce a venit din import”
+  sterge miscarile si constatarile, nu si conturile create de import, iar importul nou nu le uneste (refoloseste doar
+  un cont cu exact acelasi nume). Solutie: cand nu exista import, cardul de import arata conturile fara nicio miscare
+  (nici stearsa), fara constatari si cu sold de pornire 0, bifate, cu „Sterge conturile bifate” (stergere logica,
+  `deleted_at`). Fara migrare noua. Stergerea unui cont oarecare din cardul „Conturi” ramane de discutat.
