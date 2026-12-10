@@ -17,12 +17,22 @@
     return n;
   }
 
+  // forma scurta, de exemplu 6c360f8|10.12.2026-16:43
+  function stamp(iso) {
+    var d = new Date(iso);
+    if (isNaN(d)) return '';
+    var p = function (n) { return ('0' + n).slice(-2); };
+    return p(d.getDate()) + '.' + p(d.getMonth() + 1) + '.' + d.getFullYear() + '-' + p(d.getHours()) + ':' + p(d.getMinutes());
+  }
+
   var footer = text('footer', 'ver');
-  var current = text('span');
-  current.textContent = mine
-    ? 'Versiunea ' + mine.short + ', publicata ' + when(mine.published) + ' · ' + mine.message
-    : 'Versiune locala (nepublicata)';
-  if (mine) current.title = 'Commit ' + mine.sha + ' din ' + when(mine.date);
+  var current = text('span', 'ver-now');
+  var short = mine ? mine.short + '|' + stamp(mine.published) : 'versiune locala';
+  var full = mine ? 'Versiunea ' + mine.short + ', publicata ' + when(mine.published) + ' · ' + mine.message : 'Versiune locala (nepublicata)';
+  current.textContent = short;
+  current.title = full;
+  // textul complet apare la mouseover (title) si, pe telefon, la atingere
+  current.onclick = function () { current.textContent = current.textContent === short ? full : short; };
   var newer = text('span', 'ver-new');
   newer.hidden = true;
   footer.appendChild(current);
