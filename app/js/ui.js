@@ -44,14 +44,49 @@
   function showError(msg) { var e = $('error'); e.textContent = msg; e.hidden = !msg; }
 
   function setData(wb, name) {
-    state.wb = wb; state.name = name;
-    state.data = B.chelt.analyze(wb, { tipThreshold: state.tipThreshold });
-    var months = state.data.months, last = 0;
-    months.forEach(function (m) { if (m.cheltuit !== 0) last = m.index; });
+    setDataset(B.chelt.analyze(wb, { tipThreshold: state.tipThreshold }), name, wb);
+  }
+  // Orice set de date in forma scoasa de chelt.js: dintr-un fisier (wb) sau din portofel (prin bridge.js, fara wb).
+  function setDataset(d, name, wb) {
+    state.wb = wb || null; state.name = name; state.data = d;
+    var last = 0;
+    d.months.forEach(function (m) { if (m.cheltuit !== 0) last = m.index; });
     state.month = last;
+    if (!VIEWS[state.tab] || (isWallet(d) && state.tab === 'verificari')) state.tab = 'rezumat';
     $('start').hidden = true; $('work').hidden = false; $('source').hidden = false;
     $('source-name').textContent = name;
+    $('btn-replace').textContent = isWallet(d) ? 'Inchide' : 'Incarca alt fisier';
+    $('btn-reset').hidden = isWallet(d);
     render();
+  }
+  function isWallet(d) { return !!(d && d.meta && d.meta.source === 'portofel'); }
+
+  // Datele din portofel: se citesc din baza cu sesiunea deja deschisa in pagina portofelului (acelasi browser).
+  var walletDb = null;
+  async function loadWallet() {
+    showError('');
+    var status = $('wallet-status');
+    function say(t) { if (status) { status.textContent = t; status.hidden = !t; } }
+    try {
+      if (!window.supabase || !B.config || !B.bridge) throw new Error('pagina nu are legatura cu baza de date');
+      walletDb = walletDb || window.supabase.createClient(B.config.supabaseUrl, B.config.supabaseKey);
+      say('Citesc portofelul...');
+      var session = await walletDb.auth.getSession();
+      var user = session.data && session.data.session ? session.data.session.user : null;
+      if (!user) { say(''); showError('Nu esti autentificat. Deschide intai pagina „Portofel”, intra in cont, apoi revino aici.'); return; }
+      var members = await walletDb.from('wallet_members').select('wallet_id, wallets (id, name)').eq('user_id', user.id).limit(1);
+      if (members.error) throw new Error(members.error.message);
+      if (!members.data.length) { say(''); showError('Contul tau nu are inca un portofel. Creeaza-l din pagina „Portofel”.'); return; }
+      var wallet = members.data[0].wallets;
+      var raw = await B.bridge.load(walletDb, wallet.id, function (n) { say('Citesc portofelul: ' + nf0.format(n) + ' miscari...'); });
+      var d = B.bridge.build(raw);
+      say('');
+      setDataset(d, 'portofelul „' + wallet.name + '”: ' + nf0.format(d.meta.transactionCount) + ' miscari' +
+        (d.meta.skippedCurrency ? ' (' + nf0.format(d.meta.skippedCurrency) + ' in alta moneda decat RON nu sunt incluse)' : ''));
+    } catch (err) {
+      say('');
+      showError('Portofelul nu a putut fi citit: ' + (err && err.message ? err.message : err));
+    }
   }
   async function loadBuffer(buffer, name, persist) {
     showError('');
@@ -89,6 +124,7 @@
   function render() {
     var tabs = $('tabs'); tabs.textContent = '';
     TABS.forEach(function (t) {
+      if (t[0] === 'verificari' && isWallet(state.data)) return; // verificarile compara cu fisierul; in portofel nu au cu ce
       tabs.appendChild(h('button', { type: 'button', role: 'tab', 'aria-selected': state.tab === t[0] ? 'true' : 'false',
         onclick: function () { state.tab = t[0]; render(); } }, t[1]));
     });
@@ -157,16 +193,16 @@
           tile('Perioada', B.chelt.monthLabel(d.meta.firstMonth) + ' - ' + B.chelt.monthLabel(d.meta.lastMonth), d.months.length + ' luni, ' + used.length + ' cu cheltuieli'),
           tile('Cheltuieli', f0(total) + ' lei', 'fara transferuri / imprumuturi'),
           tile('Medie pe luna', f0(used.length ? total / used.length : 0) + ' lei', 'pe lunile cu cheltuieli'),
-          tile('Venituri incasate', f0(income) + ' lei', 'din formulele soldurilor'),
+          tile('Venituri incasate', f0(income) + ' lei', isWallet(d) ? 'veniturile din portofel' : 'din formulele soldurilor'),
           tile('Transferuri', f0(transfers) + ' lei', 'categoria Datorii'),
-          tile('Bacsis', f0(tips) + ' lei', 'prag ' + d.meta.tipThreshold + ' lei pe termen'))),
+          tile('Bacsis', f0(tips) + ' lei', isWallet(d) ? 'asa cum e notat pe fiecare miscare' : 'prag ' + d.meta.tipThreshold + ' lei pe termen'))),
       h('div', { class: 'card' },
         h('h2', null, 'Cheltuieli pe luna'),
         h('p', { class: 'muted' }, 'Lei, fara transferuri. Atinge o luna pentru detalii; tabelul complet este in „Pe luni”.'),
         monthChart(d, function (m) { return m.cheltuitFaraTransferuri; }, 'Cheltuieli pe luna, in lei')),
       h('div', { class: 'card' },
         h('h2', null, 'Pe categorii'),
-        table([{ t: 'Categorie' }, { t: 'Cheltuit', n: 1 }, { t: '' }, { t: 'Medie / luna', n: 1 }, { t: 'Linii', n: 1 }, { t: 'Randuri in fisier' }],
+        table([{ t: 'Categorie' }, { t: 'Cheltuit', n: 1 }, { t: '' }, { t: 'Medie / luna', n: 1 }, { t: 'Linii', n: 1 }, { t: isWallet(d) ? 'Randuri' : 'Randuri in fisier' }],
           catRows.map(function (r) {
             return h('tr', null, td(r.c.name + (r.c.transfer ? ' (transferuri)' : '')), td(f0(r.total), 'n'),
               h('td', { class: 'bar-cell' }, h('div', { class: 'bar', style: 'width:' + Math.max(0, r.total / maxCat * 100).toFixed(1) + '%' })),
@@ -242,7 +278,9 @@
       h('div', { class: 'row' },
         h('h2', { style: 'margin:0' }, m.label + ', ca in foaia de calcul'),
         h('label', null, h('input', { type: 'checkbox', checked: state.legacyCompact, onchange: function (ev) { state.legacyCompact = ev.target.checked; render(); } }), ' ascunde randurile goale')),
-      h('p', { class: 'muted' }, 'Numerele din stanga sunt randurile din fisier, literele de sus coloanele lunii. Tine cursorul pe o suma subliniata ca sa vezi formula; 💬 = comentariu. Doar citire.'),
+      h('p', { class: 'muted' }, isWallet(d)
+        ? 'Refacut din miscarile din portofel: fiecare rand strange platile aceluiasi comerciant din luna, iar o suma subliniata arata platile una cate una cand tii cursorul pe ea; 💬 = comentariu. Randurile sunt renumerotate (cele nefolosite niciodata lipsesc). Doar citire.'
+        : 'Numerele din stanga sunt randurile din fisier, literele de sus coloanele lunii. Tine cursorul pe o suma subliniata ca sa vezi formula; 💬 = comentariu. Doar citire.'),
       h('div', { class: 'scroll' }, h('table', { class: 'legacy' },
         h('thead', null,
           h('tr', { class: 'letters' }, h('th', null, ''), h('th', null, 'A'), h('th', null, colName('ce')), h('th', null, colName('valoare')), h('th', null, colName('yn')), h('th', null, colName('cheltuit')), h('th', null, colName('tcat'))),
@@ -260,7 +298,7 @@
       h('button', { type: 'button', disabled: m.index === d.months.length - 1, 'aria-label': 'Luna urmatoare', onclick: function () { state.month++; render(); } }, '›'));
     var out = [h('div', { class: 'card' }, picker,
       h('div', { class: 'tiles', style: 'margin-top:12px' },
-        tile('Estimat', f0(m.estimat) + ' lei', m.checkOk ? 'egal cu totalul din fisier' : 'difera de fisier: ' + f2(m.fileEstimat)),
+        tile('Estimat', f0(m.estimat) + ' lei', isWallet(d) ? 'portofelul nu tine estimari; este egal cu ce s-a cheltuit' : m.checkOk ? 'egal cu totalul din fisier' : 'difera de fisier: ' + f2(m.fileEstimat)),
         tile('Cheltuit', f0(m.cheltuit) + ' lei', 'din care transferuri ' + f0(m.cheltuit - m.cheltuitFaraTransferuri)),
         tile('Venituri incasate', f0(m.incomeReceived) + ' lei', m.incomeExpected !== m.incomeReceived ? 'asteptate ' + f0(m.incomeExpected) : null),
         tile('Ar ramane', f0(m.recon.arRamane) + ' lei', 'sold real ' + f0(m.recon.sunt) + (m.recon.nuSunt !== null ? ', diferenta ' + f0(m.recon.nuSunt) : ''))))];
@@ -323,13 +361,13 @@
       h('div', { class: 'row' },
         h('input', { type: 'search', placeholder: 'Cauta comerciant', 'aria-label': 'Cauta comerciant', value: state.merchantFilter,
           oninput: function (ev) { state.merchantFilter = ev.target.value; draw(); } }),
-        h('label', { for: 'tip' }, 'Prag bacsis (lei)'),
+        state.wb ? [h('label', { for: 'tip' }, 'Prag bacsis (lei)'),
         h('input', { type: 'number', id: 'tip', min: 0, max: 100, step: 1, value: state.tipThreshold, style: 'width:80px',
           onchange: function (ev) {
             var v = parseFloat(ev.target.value);
             if (isNaN(v) || v < 0) return;
             state.tipThreshold = v; state.data = B.chelt.analyze(state.wb, { tipThreshold: v }); render();
-          } })),
+          } })] : null),
       body);
   };
 
@@ -612,6 +650,7 @@
   function init() {
     $('file').addEventListener('change', function (ev) { readFile(ev.target.files[0]); });
     $('btn-demo').addEventListener('click', function () { loadDemo(true); });
+    if ($('btn-wallet')) $('btn-wallet').addEventListener('click', loadWallet);
     $('btn-replace').addEventListener('click', function () { reset(false); });
     $('btn-reset').addEventListener('click', function () {
       if (window.confirm('Stergi datele incarcate din acest browser? Fisierul tau original nu este atins.')) reset(true);
@@ -632,14 +671,16 @@
 
     // index.html?demo deschide direct datele demonstrative; &tab=grafice alege tabul, &an=2025 si &luna=07 filtrul graficelor.
     var params = new URLSearchParams(location.search);
-    if (params.has('demo')) {
-      loadDemo(false);
+    // index.html?sursa=portofel deschide direct datele din portofel (legatura „Situatii” din pagina portofelului).
+    function applyParams() {
+      if (!state.data) return;
       if (params.get('an')) state.chartYear = params.get('an');
       if (params.get('luna')) state.chartMonth = params.get('luna');
       if (params.has('excel')) state.monthView = 'excel';
       if (VIEWS[params.get('tab')]) { state.tab = params.get('tab'); render(); }
-      return;
     }
+    if (params.get('sursa') === 'portofel') { loadWallet().then(applyParams); return; }
+    if (params.has('demo')) { loadDemo(false); applyParams(); return; }
     B.store.load().then(function (rec) {
       if (!rec || state.data) return;
       if (rec.kind === 'demo') loadDemo(false);
@@ -647,6 +688,6 @@
     });
   }
 
-  B.app = { state: state, loadBuffer: loadBuffer, loadDemo: loadDemo, reset: reset, views: VIEWS };
+  B.app = { state: state, loadBuffer: loadBuffer, loadDemo: loadDemo, loadWallet: loadWallet, setDataset: setDataset, reset: reset, views: VIEWS };
   if (document.getElementById('start')) init();
 })(window.Buget = window.Buget || {});

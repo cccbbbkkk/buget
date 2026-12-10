@@ -482,7 +482,7 @@
           progress.textContent = 'Scriu miscarile: ' + nf0.format(done) + ' din ' + nf0.format(total) + '...';
         }, { file: ip.name });
         state.importPlan = null;
-        await refresh('Import terminat: ' + nf0.format(res.count) + ' miscari.');
+        await refresh('Import terminat: ' + nf0.format(res.count) + ' miscari si ' + nf0.format(res.snapshots) + ' constatari lunare.');
       } catch (err) {
         await refresh();
         message(explain(err) + ' Importul s-a oprit inainte de sfarsit: apasa „Sterge tot ce a venit din import” si reia-l.', true);
@@ -490,7 +490,7 @@
     }
     async function doRemove() {
       if (state.busy) return;
-      if (!window.confirm('Stergi definitiv cele ' + nf0.format(state.importCount) + ' miscari venite din import? Cele introduse de mana si conturile raman.')) return;
+      if (!window.confirm('Stergi definitiv cele ' + nf0.format(state.importCount) + ' miscari venite din import, impreuna cu soldurile lunare aduse din foaie? Cele introduse de mana si conturile raman.')) return;
       state.busy = true; message('');
       try {
         var n = await I.remove(db, state.wallet.id);
@@ -524,7 +524,9 @@
           el('li', null, s.badMonths.length
             ? el('span', { class: 'status bad' }, '✗ ' + s.badMonths.length + ' luni au alt total decat in foaie: ' + s.badMonths.join(', '))
             : el('span', { class: 'status ok' }, '✓ In fiecare luna, suma miscarilor este egala cu totalul cheltuit din foaie.')),
-          s.adjustments ? el('li', null, nf0.format(s.adjustments) + ' scaderi din formulele soldurilor intra ca venituri negative, in categoria „Ajustari (import)”, ca sa le poti lamuri mai tarziu.') : null),
+          s.adjustments ? el('li', null, nf0.format(s.adjustments) + ' scaderi din formulele soldurilor intra ca venituri negative, in categoria „Ajustari (import)”, ca sa le poti lamuri mai tarziu.') : null,
+          el('li', null, 'Solduri scrise in foaie: ' + nf0.format(ip.p.snapshots.length) + ' constatari din ' + nf0.format(s.snapshotMonths) + ' luni (soldul fiecarui rand de cont, cursul, banii in conturi); ' +
+            'averea totala exista in ' + nf0.format(s.netWorthMonths) + ' luni. Nu sunt miscari si nu schimba soldurile.')),
         el('p', { class: 'muted' }, 'Soldurile de azi nu se schimba: conturile noi pornesc cu sold 0 la data de azi, iar miscarile vechi nu intra in sold.'));
       if (ip.keys.length) {
         body.push(el('h3', null, 'Pe ce cont merge fiecare'),

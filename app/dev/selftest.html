@@ -17,6 +17,7 @@
   <script src="../js/demo.js"></script>
   <script src="../js/charts.js"></script>
   <script src="../js/import.js"></script>
+  <script src="../js/bridge.js"></script>
   <script src="../js/ui.js"></script>
   <script>
     (async function () {
@@ -68,10 +69,94 @@
         check(name + ': import, totalul fiecarei luni egal cu foaia', s.badMonths.length === 0, s.badMonths.join(', '));
         check(name + ': import, veniturile fiecarei luni egale cu foaia', incomeBad === 0, String(incomeBad));
         check(name + ': import, nicio miscare invalida', bad === 0, String(bad));
+        var badSnap = p.snapshots.filter(function (x) { return (x.amount === null && x.expected === null) || (x.amount !== null && !isFinite(x.amount)) || (x.expected !== null && !isFinite(x.expected)) || (x.kind === 'account' && !x.label); }).length;
+        check(name + ': import, constatari lunare valide', p.snapshots.length > 0 && badSnap === 0, String(badSnap));
         log.push(name + ': import ' + JSON.stringify({ luni: s.months, miscari: p.movements.length, cheltuieli: s.expense, venituri: s.income, transferuri: s.transfer,
-          cuZiDinEticheta: s.realDay, pe13: s.defaultDay, faraCont: s.unassigned, cuBacsis: s.tips, ajustari: s.adjustments, venituriCuZi: s.incomeRealDay,
+          cuZiDinEticheta: s.realDay, pe13: s.defaultDay, faraCont: s.unassigned, cuBacsis: s.tips, ajustari: s.adjustments, venituriCuZi: s.incomeRealDay, constatari: p.snapshots.length, luniCuConstatari: s.snapshotMonths, luniCuAvere: s.netWorthMonths,
           prescurtari: p.codes, randuriDeVenit: Object.keys(p.incomeAccounts).length }));
         return p;
+      }
+      // Puntea: foaie -> plan de import -> randuri ca in baza -> set de date refacut. Trebuie sa dea aceleasi cifre ca foaia.
+      function bridgeCheck(name, d, p) {
+        var accountId = {}, accounts = [], catId = {}, categories = [], n = 0;
+        function acc(key, label) { if (!accountId[key]) { accountId[key] = 'a' + (++n); accounts.push({ id: accountId[key], name: label, currency: 'RON' }); } }
+        p.movements.forEach(function (mv) {
+          [mv.account, mv.toAccount].forEach(function (k) { if (k) acc(k, k === 'loans' ? B.importer.LOANS : k === 'none' ? p.names.unassigned : k); });
+          if (mv.kind !== 'transfer' && !catId[mv.kind + ':' + mv.category.toLowerCase()]) {
+            var id = 'c' + (++n); catId[mv.kind + ':' + mv.category.toLowerCase()] = id;
+            // categoriile primesc ordinea din foaie, ca in portofelul real (unde exista deja inainte de import)
+            var src = d.categories.filter(function (c) { return c.name === mv.category; })[0];
+            categories.push({ id: id, name: mv.category, kind: mv.kind, sort_order: src ? src.index : 100 });
+          }
+        });
+        var rows = B.importer.toRows(p, 'w', accountId, catId);
+        var raw = { accounts: accounts, categories: categories, transactions: rows.transactions, snapshots: rows.snapshots };
+        var b = B.bridge.build(raw), bm = {}, bad = [];
+        b.months.forEach(function (m) { bm[m.key] = m; });
+        function near(x, y, tol) { return (x === null || x === undefined) ? (y === null || y === undefined) : y !== null && y !== undefined && Math.abs(x - y) <= (tol || 0.011); }
+        var last = -1; d.months.forEach(function (m) { if (m.cheltuit !== 0) last = m.index; });
+        d.months.forEach(function (m) {
+          if (m.index > last) return;
+          var x = bm[m.key];
+          if (!x) { bad.push(m.key + ' lipseste'); return; }
+          var income = m.incomes.reduce(function (t, i) { return t + (i.received ? i.amount : 0); }, 0);
+          if (!near(m.cheltuit, x.cheltuit)) bad.push(m.key + ' cheltuit');
+          if (!near(m.cheltuitFaraTransferuri, x.cheltuitFaraTransferuri)) bad.push(m.key + ' fara transferuri');
+          if (!near(income, x.incomeReceived)) bad.push(m.key + ' venituri');
+          if (!near(m.tips, x.tips)) bad.push(m.key + ' bacsis');
+          ['arTrebui', 'arRamane', 'sunt', 'nuSunt', 'curs', 'cashEur', 'savedEur', 'netWorthEur'].forEach(function (k) { if (!near(m.recon[k], x.recon[k])) bad.push(m.key + ' ' + k); });
+          if (m.accounts.filter(function (a) { return a.label.trim() && (a.start !== null || a.real !== null); }).length !== x.accounts.filter(function (a) { return !a.added; }).length) bad.push(m.key + ' conturi');
+          d.categories.forEach(function (c) {
+            var bc = b.categories.filter(function (q) { return q.name === c.name; })[0];
+            if (!near(m.byCategory[c.index].cheltuit, bc ? x.byCategory[bc.index].cheltuit : 0)) bad.push(m.key + ' ' + c.name);
+          });
+        });
+        check(name + ': punte, fiecare luna refacuta din baza are cifrele din foaie', bad.length === 0, bad.slice(0, 6).join('; ') + (bad.length > 6 ? ' ... (' + bad.length + ')' : ''));
+        var want = {}, got = {}, mBad = 0;
+        d.merchants.forEach(function (x) { want[x.name] = x; });
+        b.merchants.forEach(function (x) { got[x.name] = x; });
+        Object.keys(want).forEach(function (k) { if (!got[k] || !near(want[k].total, got[k].total, 0.02) || !near(want[k].tips, got[k].tips, 0.02)) mBad++; });
+        check(name + ': punte, comerciantii au aceleasi totaluri', mBad === 0 && Object.keys(got).length === Object.keys(want).length, mBad + ' diferiti, ' + Object.keys(got).length + ' fata de ' + Object.keys(want).length);
+        var order = d.categories.filter(function (c) { return b.categories.some(function (q) { return q.name === c.name; }); }).map(function (c) { return c.name; }).join('|');
+        check(name + ': punte, categoriile in ordinea din foaie', order === b.categories.map(function (c) { return c.name; }).join('|'), b.categories.map(function (c) { return c.name; }).join('|').slice(0, 200));
+
+        // miscari introduse de mana: trei plati la un comerciant din foaie, intr-o luna noua, plus un venit si o plata in EUR
+        var top = b.merchants[0], cat = categories.filter(function (c) { return c.name === b.categories[top.category].name; })[0];
+        var nextKey = (function (k) { var y = +k.slice(0, 4), mo = +k.slice(5) + 2; if (mo > 12) { mo -= 12; y++; } return y + '-' + ('0' + mo).slice(-2); })(b.meta.lastMonth);
+        accounts.push({ id: 'eur', name: 'euro', currency: 'EUR' });
+        var manual = [5, 21, 9].map(function (day, i) {
+          return { id: 'm' + i, kind: 'expense', date: nextKey + '-' + ('0' + day).slice(-2), amount: 10 * (i + 1), tip: i === 0 ? 2 : 0, merchant: top.name.toUpperCase(), note: null, account_id: accounts[0].id, to_account_id: null, category_id: cat.id, import_ref: null };
+        });
+        manual.push({ id: 'mi', kind: 'income', date: nextKey + '-10', amount: 500, tip: 0, merchant: null, note: null, account_id: accounts[0].id, to_account_id: null, category_id: null, import_ref: null });
+        manual.push({ id: 'me', kind: 'expense', date: nextKey + '-10', amount: 77, tip: 0, merchant: 'x', note: null, account_id: 'eur', to_account_id: null, category_id: cat.id, import_ref: null });
+        raw.transactions = raw.transactions.concat(manual);
+        var b2 = B.bridge.build(raw), mm = b2.months[b2.months.length - 1];
+        var ml = b2.lines.filter(function (l) { return l.month === mm.index; });
+        var baseRow = (b2.lines.filter(function (l) { return !l.manual && l.merchant === top.name; })[0] || {}).row;
+        check(name + ': punte, platile de mana la acelasi comerciant fac un singur rand, pe randul lui din foaie',
+          mm.key === nextKey && ml.length === 1 && ml[0].cheltuit === 62 && ml[0].tip === 2 && ml[0].terms.length === 4 && ml[0].label === top.name.toUpperCase() + ' 5.9.21' && ml[0].row === baseRow && ml[0].formula === '10+2+30+20',
+          ml.length + ' randuri' + (ml[0] ? ', ' + ml[0].cheltuit + ', „' + ml[0].formula + '”, rand ' + ml[0].row + ' fata de ' + baseRow : ''));
+        check(name + ': punte, venitul de mana si luna goala dintre', mm.incomeReceived === 500 && b2.months.length === b.months.length + 2 && b2.months[b2.months.length - 2].cheltuit === 0 && b2.meta.skippedCurrency === 1);
+
+        // toate vederile se deseneaza peste setul refacut
+        var st = B.app.state, keep = { data: st.data, month: st.month, wb: st.wb, view: st.monthView, y: st.chartYear, mo: st.chartMonth }, broken = [];
+        st.data = b2; st.wb = null; st.chartYear = 'all'; st.chartMonth = '';
+        ['rezumat', 'grafice', 'luni', 'luna', 'comercianti', 'venituri'].forEach(function (v) {
+          [['', b2.months.length - 1], ['excel', 0], ['excel', b2.months.length - 1]].forEach(function (pick) {
+            if (v !== 'luna' && pick[0]) return;
+            st.monthView = pick[0]; st.month = pick[1];
+            try {
+              var box = document.createElement('div');
+              [].concat(B.app.views[v](b2)).forEach(function (node) { if (node) box.appendChild(node); });
+              if (/NaN|undefined|Infinity/.test(box.innerHTML)) broken.push(v + ' ' + pick[0] + ': valori stricate');
+              if (!box.textContent.length) broken.push(v + ': gol');
+            } catch (err) { broken.push(v + ' ' + pick[0] + ': ' + err.message); }
+          });
+        });
+        st.data = keep.data; st.month = keep.month; st.wb = keep.wb; st.monthView = keep.view; st.chartYear = keep.y; st.chartMonth = keep.mo;
+        check(name + ': punte, toate taburile se deseneaza peste datele din portofel', broken.length === 0, broken.join('; '));
+        log.push(name + ': punte ' + JSON.stringify({ luni: b.months.length, linii: b.lines.length, categorii: b.categories.length, comercianti: b.merchants.length, randuri: b.meta.totalRow - 2 }));
+        return b2;
       }
       function showCharts(d) {
         var p = new URLSearchParams(location.search);
@@ -111,7 +196,7 @@
         chartsCheck('demo', demo);
         var seg = B.importer.segments('magazin rf12.14.20 bm.17.25', 'magazin', { rf: 1, bm: 1 });
         check('import: zile si prescurtari din eticheta', seg.length === 2 && seg[0].code === 'rf' && seg[0].days.join() === '12,14,20' && seg[1].code === 'bm' && seg[1].days.join() === '17,25', JSON.stringify(seg));
-        importCheck('demo', demo);
+        bridgeCheck('demo', demo, importCheck('demo', demo));
         showCharts(demo);
         log.push('demo: ' + JSON.stringify(s));
 
@@ -132,7 +217,7 @@
             }).join(', '));
           log.push('fisier: luni cu avere totala ' + d.months.filter(function (m) { return m.recon.netWorthEur !== null; }).length + ', cu bani in conturi ' + d.months.filter(function (m) { return m.recon.cashEur !== null; }).length);
           chartsCheck('fisier', d);
-          importCheck('fisier', d);
+          bridgeCheck('fisier', d, importCheck('fisier', d));
           showCharts(d);
           log.push('fisier (' + ms + ' ms): ' + JSON.stringify(r));
         }

@@ -36,8 +36,8 @@
 
   function plan(d, options) {
     options = options || {};
-    var known = d.sourceCodes || {}, movements = [], codes = {}, incomeAccounts = {}, categories = {}, incomeCategories = {};
-    var stats = { months: 0, expense: 0, income: 0, transfer: 0, realDay: 0, defaultDay: 0, unassigned: 0, tips: 0, adjustments: 0, incomeRealDay: 0, badMonths: [] };
+    var known = d.sourceCodes || {}, movements = [], snapshots = [], codes = {}, incomeAccounts = {}, categories = {}, incomeCategories = {};
+    var stats = { months: 0, expense: 0, income: 0, transfer: 0, realDay: 0, defaultDay: 0, unassigned: 0, tips: 0, adjustments: 0, incomeRealDay: 0, snapshotMonths: 0, netWorthMonths: 0, badMonths: [] };
     var lastUsed = -1;
     d.months.forEach(function (m) { if (m.cheltuit !== 0) lastUsed = m.index; });
     var linesByMonth = {};
@@ -136,9 +136,27 @@
           ref: m.key + ' ' + inc.ref + ' v' + (k + 1), month: m.key });
         stats.income++; if (adjust) stats.adjustments++; if (inc.day) stats.incomeRealDay++;
       });
+
+      // Constatarile lunii: soldul fiecarui rand de cont, cursul si totalurile. Nu sunt miscari; merg in balance_snapshots.
+      function snap(kind, amount, extra) {
+        var s = { month: m.key, kind: kind, label: null, amount: amount === null || amount === undefined ? null : amount, expected: null, order: 0, ref: m.key };
+        if (extra) Object.keys(extra).forEach(function (k) { s[k] = extra[k]; });
+        if (s.amount === null && s.expected === null) return;
+        snapshots.push(s);
+      }
+      var had = snapshots.length;
+      (m.accounts || []).forEach(function (a) {
+        if (!(a.label || '').trim()) return;
+        snap('account', a.real, { label: a.label.trim(), expected: a.start, order: a.row, ref: m.key + ' ' + a.ref });
+      });
+      var rc = m.recon || {};
+      snap('eur_rate', rc.curs); snap('cash_eur', rc.cashEur); snap('saved_eur', rc.savedEur); snap('net_worth_eur', rc.netWorthEur);
+      snap('expected_total', rc.arTrebui); snap('remaining_total', rc.arRamane); snap('actual_total', rc.sunt);
+      if (snapshots.length > had) stats.snapshotMonths++;
+      if (rc.netWorthEur !== null && rc.netWorthEur !== undefined) stats.netWorthMonths++;
     });
 
-    return { movements: movements, codes: codes, incomeAccounts: incomeAccounts, categories: categories, incomeCategories: incomeCategories,
+    return { movements: movements, snapshots: snapshots, codes: codes, incomeAccounts: incomeAccounts, categories: categories, incomeCategories: incomeCategories,
       stats: stats, sourceCodes: known, names: { unassigned: UNASSIGNED, loans: LOANS } };
   }
 
@@ -162,6 +180,23 @@
   function todayIso() {
     var d = new Date();
     return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+  }
+
+  // Randurile de scris in baza, din plan. accountId: cheia contului din plan -> id; catId: 'expense:nume' -> id.
+  function toRows(p, walletId, accountId, catId) {
+    var rows = p.movements.map(function (mv) {
+      var from = accountId[mv.account], to = mv.toAccount ? accountId[mv.toAccount] : null;
+      return { id: uuid(), wallet_id: walletId, kind: mv.kind, date: mv.date, account_id: from, to_account_id: to, to_amount: null,
+        category_id: mv.kind === 'transfer' ? null : catId[mv.kind + ':' + mv.category.toLowerCase()],
+        amount: mv.amount, tip: mv.tip, merchant: mv.merchant, note: mv.note, source: 'import', import_ref: mv.ref };
+    });
+    // Un transfer intre doua prescurtari puse pe acelasi cont nu poate exista; nu apare cu regulile de acum, dar se verifica.
+    rows = rows.filter(function (r) { return r.kind !== 'transfer' || r.account_id !== r.to_account_id; });
+    var snaps = (p.snapshots || []).map(function (s) {
+      return { id: uuid(), wallet_id: walletId, month: s.month + '-01', kind: s.kind, label: s.label, amount: s.amount, expected: s.expected,
+        sort_order: s.order, source: 'import', import_ref: s.ref };
+    });
+    return { transactions: rows, snapshots: snaps };
   }
 
   // mapping: { 'code:rf': { id } | { create: 'nume', type } | null (= neatribuit) }
@@ -205,22 +240,18 @@
     for (var name of Object.keys(p.categories)) await categoryId('expense', name, n++);
     for (var iname of Object.keys(p.incomeCategories)) await categoryId('income', iname, n++);
 
-    var rows = p.movements.map(function (mv) {
-      var from = accountId[mv.account], to = mv.toAccount ? accountId[mv.toAccount] : null;
-      return { id: uuid(), wallet_id: walletId, kind: mv.kind, date: mv.date, account_id: from, to_account_id: to, to_amount: null,
-        category_id: mv.kind === 'transfer' ? null : catId[mv.kind + ':' + mv.category.toLowerCase()],
-        amount: mv.amount, tip: mv.tip, merchant: mv.merchant, note: mv.note, source: 'import', import_ref: mv.ref };
-    });
-    // Un transfer intre doua prescurtari puse pe acelasi cont nu poate exista; nu apare cu regulile de acum, dar se verifica.
-    rows = rows.filter(function (r) { return r.kind !== 'transfer' || r.account_id !== r.to_account_id; });
+    var built = toRows(p, walletId, accountId, catId), rows = built.transactions, snaps = built.snapshots;
     for (var i = 0; i < rows.length; i += BATCH) {
       must(await db.from('transactions').insert(rows.slice(i, i + BATCH)), 'scrierea miscarilor ' + (i + 1) + '-' + Math.min(i + BATCH, rows.length));
       if (onProgress) onProgress(Math.min(i + BATCH, rows.length), rows.length);
     }
-    var info = { count: rows.length, months: p.stats.months, expense: p.stats.expense, income: p.stats.income, transfer: p.stats.transfer };
+    for (var j = 0; j < snaps.length; j += BATCH) {
+      must(await db.from('balance_snapshots').insert(snaps.slice(j, j + BATCH)), 'scrierea constatarilor lunare ' + (j + 1) + '-' + Math.min(j + BATCH, snaps.length));
+    }
+    var info = { count: rows.length, snapshots: snaps.length, months: p.stats.months, expense: p.stats.expense, income: p.stats.income, transfer: p.stats.transfer };
     if (details) Object.keys(details).forEach(function (k) { info[k] = details[k]; });
     must(await db.rpc('log_import', { p_wallet: walletId, p_details: info }), 'jurnal');
-    return { count: rows.length, created: created };
+    return { count: rows.length, snapshots: snaps.length, created: created };
   }
 
   async function remove(db, walletId) {
@@ -232,5 +263,6 @@
     return res.count || 0;
   }
 
-  B.importer = { plan: plan, accountKeys: accountKeys, run: run, remove: remove, count: count, segments: segments, DEFAULT_DAY: DEFAULT_DAY };
+  B.importer = { plan: plan, accountKeys: accountKeys, run: run, remove: remove, count: count, segments: segments, toRows: toRows,
+    DEFAULT_DAY: DEFAULT_DAY, LOANS: LOANS };
 })(window.Buget = window.Buget || {});

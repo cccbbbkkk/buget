@@ -171,3 +171,33 @@ Din validarea modelului v0.1 pe dump (2026-11-20, detalii in `analiza-chelt.md`,
   988 au zi citita din eticheta si doar 227 au cont recunoscut, restul merg pe 13 si pe „Neatribuit (import)”.
   Urmeaza: vederea „Ca in Excel” in portofel, cu scriere (ceruta de utilizator). Cardul de credit se discuta intr-o
   sesiune separata.
+- **2026-12-10 (cerute de utilizator, de programat)**: (1) **export / copie de siguranta** din portofel: un fisier
+  descarcat din pagina cu toate miscarile, conturile, categoriile si etichetele, pentru backup periodic si pentru o
+  eventuala schimbare de infrastructura; formatul preferat de utilizator este xlsx (CSV/JSON acceptabile). (2)
+  **situatiile din zona de analiza, si pe datele din portofel**: utilizatorul a observat ca in portofel poate doar sa
+  introduca date, fara taburile de analiza (rezumat, detaliu luna, „Ca in Excel”, comercianti, grafice). Cauza: acele
+  vederi citesc setul de date produs de `chelt.js` din fisier, nu baza. Solutia propusa: un adaptor care construieste
+  acelasi set de date din miscarile din baza, astfel incat vederile existente sa mearga neschimbate. Confirmat tot
+  acum: randul „lichid depo ron5.17” inseamna zilele 5 si 17 (regula zilei din numele randului ramane).
+- **2026-12-10 (constatari lunare, in lucru)**: utilizatorul a cerut ca averea totala si banii din conturi pe luni sa
+  vina si ele din foaie, fara rescriere de mana. Hotarat: tabel nou `balance_snapshots`
+  (`supabase/migrations/0005_constatari_lunare.sql`, de rulat de utilizator), cu un rand pe luna si pe fel: `account`
+  (rand de cont de sub TOTAL: `expected` = cat ar fi trebuit, `amount` = cat era), `eur_rate`, `cash_eur`,
+  `saved_eur`, `net_worth_eur`, `expected_total`, `remaining_total`, `actual_total`. Nu sunt miscari si nu intra in
+  soldurile calculate. Importul le scrie cu `source = 'import'`, iar `delete_imported` le sterge odata cu miscarile;
+  cele scrise de mana raman. Acelasi tabel va tine mai tarziu constatarile notate de aplicatie la sfarsit de luna
+  (`source = 'auto'`). Masurat pe fisierul real: 1.327 de constatari in 80 de luni, avere totala in 48 dintre ele.
+  Lunile de dupa ultima cu cheltuieli nu se importa nici aici (doua dintre ele au avere totala in foaie; de intrebat
+  utilizatorul daca sunt cifre reale sau formule trase inainte). Urmeaza: puntea care construieste setul de date al
+  paginii de analiza din baza, apoi „Ca in Excel” cu scriere.
+- **2026-12-10 (situatii peste portofel, puntea)**: 0005 rulat de utilizator. `app/js/bridge.js` reface din baza
+  (miscari + constatari lunare, citite in pagini de 1000) setul de date al paginii de analiza, deci taburile Rezumat,
+  Grafice, Pe luni, Detaliu luna (cu „Ca in Excel”), Comercianti, Venituri si solduri merg peste portofel:
+  `index.html?sursa=portofel` (legatura „Situatii si grafice” din portofel) sau butonul „Deschide datele din portofel”.
+  Reguli: miscarile importate din aceeasi celula refac randul din foaie; cele de mana se strang pe luna + categorie +
+  comerciant, cu zilele in eticheta („magazin 3.11.19”), pe randul pe care comerciantul il avea in foaie cand e liber;
+  transferurile intre conturile proprii nu apar, cele importate din Datorii refac categoria Datorii; doar conturile in
+  RON intra; „estimat” = cheltuit (portofelul nu tine estimari); randurile sunt renumerotate; tabul Verificari lipseste.
+  Verificat: dus-intors pe fisierul real (80 de luni, 575 de comercianti, aceleasi cifre ca foaia), `tools/e2e.sh`
+  51/51, previzualizare `app/dev/punte-preview.html?sursa=portofel`. Neverificat: cu sesiunea reala din browser.
+  Urmeaza: „Ca in Excel” cu scriere; cardul de grafice din portofel sa nu mai dispara fara mesaj; export / backup.

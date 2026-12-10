@@ -29,6 +29,10 @@
       </label>
       <p class="or">sau</p>
       <button type="button" id="btn-demo">Deschide datele demonstrative (fictive)</button>
+      <p class="or">sau</p>
+      <button type="button" id="btn-wallet" class="primary">Deschide datele din portofel</button>
+      <p class="muted">Aceleasi situatii, peste miscarile din portofel (cele importate si cele introduse de mana). Trebuie sa fii autentificat in pagina „Portofel”.</p>
+      <p id="wallet-status" class="muted" role="status" hidden></p>
       <p id="error" class="error" role="alert" hidden></p>
     </section>
 
@@ -40,6 +44,8 @@
 
   <div id="tooltip" class="tooltip" hidden></div>
 
+  <script src="vendor/supabase.js"></script>
+  <script src="js/config.js"></script>
   <script src="js/zip.js"></script>
   <script src="js/xlsx.js"></script>
   <script src="js/formula.js"></script>
@@ -47,6 +53,7 @@
   <script src="js/demo.js"></script>
   <script src="js/store.js"></script>
   <script src="js/charts.js"></script>
+  <script src="js/bridge.js"></script>
   <script src="js/ui.js"></script>
 </body>
 </html>

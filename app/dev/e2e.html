@@ -17,6 +17,7 @@
   <script src="../js/chelt.js"></script>
   <script src="../js/demo.js"></script>
   <script src="../js/import.js"></script>
+  <script src="../js/bridge.js"></script>
   <script>
     (async function () {
       var log = [], failed = 0;
@@ -171,7 +172,12 @@
 
         // 11. import din xlsx (datele demonstrative), verificare si stergere in bloc
         var I = window.Buget.importer, demo = window.Buget.chelt.analyze(window.Buget.demo.build()), plan = I.plan(demo);
-        if (await I.count(db, wallet)) await I.remove(db, wallet); // resturi de la o rulare intrerupta
+        await I.remove(db, wallet); // resturi de la o rulare intrerupta (miscari si constatari lunare)
+        async function snapCount() {
+          var r = await db.from('balance_snapshots').select('id', { count: 'exact', head: true }).eq('wallet_id', wallet);
+          if (r.error) throw new Error('constatari: ' + r.error.message);
+          return r.count;
+        }
         // conturile de import ramase de la o rulare intrerupta se sterg, ca testul sa porneasca mereu de la zero
         var stale = must(await db.from('accounts').select('id').eq('wallet_id', wallet).in('name', ['Neatribuit (import)', 'Imprumuturi si depozite (import)']), 'conturi vechi de import');
         if (stale.length) must(await db.from('accounts').delete().in('id', stale.map(function (x) { return x.id; })), 'curatenie conturi vechi de import');
@@ -193,7 +199,26 @@
         check('import: soldul contului existent nu se schimba', (await balance(acc.id)) === balBefore, await balance(acc.id));
         var auditAdded = (await auditCount()) - auditBefore;
         check('import: jurnalul primeste o linie pe import, nu una pe miscare', auditAdded >= 1 && auditAdded <= 1 + imported.created.accounts.length + imported.created.categories.length, String(auditAdded));
+        check('import: constatarile lunare au ajuns in baza', plan.snapshots.length > 0 && (await snapCount()) === plan.snapshots.length, (await snapCount()) + ' din ' + plan.snapshots.length);
+        var worth = must(await db.from('balance_snapshots').select('amount').eq('wallet_id', wallet).eq('month', '2025-03-01').eq('kind', 'net_worth_eur'), 'avere martie');
+        check('import: averea totala a unei luni este cea din foaie', worth.length === 1 && Math.abs(Number(worth[0].amount) - demo.months[2].recon.netWorthEur) < 0.001);
+        // puntea: tot portofelul citit inapoi din baza, in pagini mici, trebuie sa refaca lunile din foaie
+        var raw = await window.Buget.bridge.load(db, wallet, null, 200), back = window.Buget.bridge.build(raw), backBad = [];
+        check('punte: citirea in pagini aduce toate miscarile importate', raw.transactions.filter(function (t) { return t.import_ref; }).length === plan.movements.length && raw.snapshots.length === plan.snapshots.length,
+          raw.transactions.length + ' miscari, ' + raw.snapshots.length + ' constatari');
+        demo.months.slice(0, 12).forEach(function (m) { // lunile din 2025; miscarile de test de mai sus sunt in alte luni
+          var x = back.months.filter(function (q) { return q.key === m.key; })[0];
+          var income = m.incomes.reduce(function (t, i) { return t + (i.received ? i.amount : 0); }, 0);
+          if (!x || Math.abs(x.cheltuit - m.cheltuit) > 0.011 || Math.abs(x.cheltuitFaraTransferuri - m.cheltuitFaraTransferuri) > 0.011 || Math.abs(x.incomeReceived - income) > 0.011 ||
+            Math.abs(x.recon.netWorthEur - m.recon.netWorthEur) > 0.001 || Math.abs(x.recon.sunt - m.recon.sunt) > 0.011 || !x.accounts.length) backBad.push(m.key);
+        });
+        check('punte: lunile refacute din baza au cifrele din foaie (cheltuieli, venituri, avere, solduri)', backBad.length === 0, backBad.join(', '));
+        var manualSnap = must(await db.from('balance_snapshots').insert({ wallet_id: wallet, month: '2026-01-01', kind: 'net_worth_eur', amount: 1 }).select('id'), 'constatare de mana');
         var removed = await I.remove(db, wallet);
+        check('import: stergerea in bloc scoate constatarile importate, nu si pe cele de mana', (await snapCount()) === 1, String(await snapCount()));
+        must(await db.from('balance_snapshots').delete().eq('id', manualSnap[0].id), 'curatenie constatare');
+        var badDay = await db.from('balance_snapshots').insert({ wallet_id: wallet, month: '2026-01-15', kind: 'net_worth_eur', amount: 1 });
+        check('constatare cu alta zi decat prima a lunii este refuzata', !!badDay.error, badDay.error && badDay.error.code);
         check('import: stergerea in bloc scoate exact miscarile importate', removed === plan.movements.length && (await I.count(db, wallet)) === 0, String(removed));
         var manual = must(await db.from('transactions').select('id').in('id', made.tx), 'miscari de mana');
         check('import: miscarile introduse de mana raman', manual.length === made.tx.length, manual.length + ' din ' + made.tx.length);

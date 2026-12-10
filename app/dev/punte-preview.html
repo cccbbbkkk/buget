@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="ro">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Buget - previzualizare situatii din portofel (date fictive)</title>
+  <link rel="stylesheet" href="../css/app.css">
+</head>
+<body>
+  <header class="top">
+    <h1>Buget <span>analiza datelor incarcate</span></h1>
+    <a href="portofel-preview.html">Portofel</a>
+    <div id="source" class="source" hidden>
+      <span id="source-name"></span>
+      <button type="button" id="btn-replace">Incarca alt fisier</button>
+      <button type="button" id="btn-reset" class="danger">Sterge datele</button>
+    </div>
+  </header>
+
+  <main>
+    <section id="start" class="card start">
+      <h2>Incarca fisierul de buget</h2>
+      <p>Alege fisierul <code>.xlsx</code> cu foaia de cheltuieli. Fisierul este citit <strong>doar in acest browser</strong>:
+        nu se trimite nicaieri, iar „Sterge datele” il scoate complet. Poti reincarca oricand alt fisier si porni de la zero.</p>
+      <label class="drop" id="drop">
+        <input type="file" id="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
+        <span>Atinge pentru a alege fisierul sau trage-l aici</span>
+      </label>
+      <p class="or">sau</p>
+      <button type="button" id="btn-demo">Deschide datele demonstrative (fictive)</button>
+      <p class="or">sau</p>
+      <button type="button" id="btn-wallet" class="primary">Deschide datele din portofel</button>
+      <p class="muted">Aceleasi situatii, peste miscarile din portofel (cele importate si cele introduse de mana). Trebuie sa fii autentificat in pagina „Portofel”.</p>
+      <p id="wallet-status" class="muted" role="status" hidden></p>
+      <p id="error" class="error" role="alert" hidden></p>
+    </section>
+
+    <section id="work" hidden>
+      <nav class="tabs" id="tabs" role="tablist"></nav>
+      <div id="view"></div>
+    </section>
+  </main>
+
+  <div id="tooltip" class="tooltip" hidden></div>
+
+  <!-- Previzualizare: aceeasi pagina ca index.html, dar „baza de date” este simulata din datele demonstrative
+       (foaie fictiva -> plan de import -> randuri ca in baza). Deschide cu ?sursa=portofel; &tab=luna&excel alege vederea. -->
+  <script src="../js/zip.js"></script>
+  <script src="../js/xlsx.js"></script>
+  <script src="../js/formula.js"></script>
+  <script src="../js/chelt.js"></script>
+  <script src="../js/demo.js"></script>
+  <script src="../js/store.js"></script>
+  <script src="../js/charts.js"></script>
+  <script src="../js/import.js"></script>
+  <script src="../js/bridge.js"></script>
+  <script>
+    (function () {
+      var B = window.Buget, d = B.chelt.analyze(B.demo.build()), p = B.importer.plan(d);
+      var accountId = {}, accounts = [], catId = {}, categories = [], n = 0;
+      p.movements.forEach(function (mv) {
+        [mv.account, mv.toAccount].forEach(function (k) {
+          if (!k || accountId[k]) return;
+          accountId[k] = 'a' + (++n);
+          accounts.push({ id: accountId[k], name: k === 'loans' ? B.importer.LOANS : k === 'none' ? p.names.unassigned : k, currency: 'RON' });
+        });
+        var ck = mv.kind + ':' + (mv.category || '').toLowerCase();
+        if (mv.kind !== 'transfer' && !catId[ck]) {
+          catId[ck] = 'c' + (++n);
+          var src = d.categories.filter(function (c) { return c.name === mv.category; })[0];
+          categories.push({ id: catId[ck], name: mv.category, kind: mv.kind, sort_order: src ? src.index : 100 });
+        }
+      });
+      var rows = B.importer.toRows(p, 'w', accountId, catId);
+      // cateva miscari introduse de mana, in luna de dupa ultima importata
+      var hrana = categories.filter(function (c) { return c.name === 'Hrana'; })[0].id;
+      [[3, 84.5, 0, 'magazin a'], [11, 132, 0, 'magazin a'], [12, 61, 6, 'glovo'], [19, 47.3, 0, 'magazin a'], [20, 25, 0, 'covrigarie']].forEach(function (x, i) {
+        rows.transactions.push({ id: 'm' + i, kind: 'expense', date: '2026-06-' + ('0' + x[0]).slice(-2), amount: x[1], tip: x[2], merchant: x[3], note: i === 4 ? 'la gara' : null,
+          account_id: accounts[0].id, to_account_id: null, category_id: hrana, import_ref: null, created_at: '2026-06-01' });
+      });
+      rows.transactions.push({ id: 'mi', kind: 'income', date: '2026-06-10', amount: 7300, tip: 0, merchant: null, note: null, account_id: accounts[0].id, to_account_id: null, category_id: null, import_ref: null });
+      var data = { accounts: accounts, categories: categories, transactions: rows.transactions, balance_snapshots: rows.snapshots,
+        wallet_members: [{ wallet_id: 'w', wallets: { id: 'w', name: 'Familia (fictiv)' } }] };
+      function query(table) {
+        var q = { then: function (ok) { return Promise.resolve({ data: data[table] || [], error: null }).then(ok); },
+          range: function (a, b) { return Promise.resolve({ data: (data[table] || []).slice(a, b + 1), error: null }); } };
+        ['select', 'eq', 'is', 'order', 'limit'].forEach(function (m) { q[m] = function () { return q; }; });
+        return q;
+      }
+      window.supabase = { createClient: function () {
+        return { from: query, auth: { getSession: function () { return Promise.resolve({ data: { session: { user: { id: 'u1' } } } }); } } };
+      } };
+      B.config = { supabaseUrl: 'x', supabaseKey: 'x' };
+    })();
+  </script>
+  <script src="../js/ui.js"></script>
+</body>
+</html>
