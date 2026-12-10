@@ -138,6 +138,12 @@
           ml.length + ' randuri' + (ml[0] ? ', ' + ml[0].cheltuit + ', „' + ml[0].formula + '”, rand ' + ml[0].row + ' fata de ' + baseRow : ''));
         check(name + ': punte, venitul de mana si luna goala dintre', mm.incomeReceived === 500 && b2.months.length === b.months.length + 2 && b2.months[b2.months.length - 2].cheltuit === 0 && b2.meta.skippedCurrency === 1);
 
+        // o plata de mana intr-o luna importata, la un comerciant care are deja rand: se alatura randului, nu face altul
+        var il = b.lines.filter(function (l) { return l.merchant && !b.categories[l.category].transfer; })[0], ik = b.months[il.month].key;
+        raw.transactions.push({ id: "mj", kind: "expense", date: ik + "-28", amount: 5, tip: 0, merchant: il.merchant, note: null, account_id: accounts[0].id, to_account_id: null, category_id: categories.filter(function (c) { return c.name === b.categories[il.category].name; })[0].id, import_ref: null });
+        var b3 = B.bridge.build(raw, { through: nextKey, allCategories: true }), jl = b3.lines.filter(function (l) { return l.month === il.month && l.row === il.row; })[0];
+        check(name + ": punte, plata de mana se alatura randului importat al comerciantului", b3.lines.filter(function (l) { return l.month === il.month; }).length === b.lines.filter(function (l) { return l.month === il.month; }).length && jl && Math.abs(jl.cheltuit - il.cheltuit - 5) < 0.011 && jl.label === il.label && jl.tx.length === il.tx.length + 1 && b3.slots[il.row].merchant === il.merchant);
+        raw.transactions.pop();
         // toate vederile se deseneaza peste setul refacut
         var st = B.app.state, keep = { data: st.data, month: st.month, wb: st.wb, view: st.monthView, y: st.chartYear, mo: st.chartMonth }, broken = [];
         st.data = b2; st.wb = null; st.chartYear = 'all'; st.chartMonth = '';

@@ -201,3 +201,16 @@ Din validarea modelului v0.1 pe dump (2026-11-20, detalii in `analiza-chelt.md`,
   Verificat: dus-intors pe fisierul real (80 de luni, 575 de comercianti, aceleasi cifre ca foaia), `tools/e2e.sh`
   51/51, previzualizare `app/dev/punte-preview.html?sursa=portofel`. Neverificat: cu sesiunea reala din browser.
   Urmeaza: „Ca in Excel” cu scriere; cardul de grafice din portofel sa nu mai dispara fara mesaj; export / backup.
+- **2026-12-10 („Ca in Excel” cu scriere, peste portofel)**: in `index.html?sursa=portofel`, tabul Detaliu luna →
+  „Ca in Excel”, un rand se deschide la atingere: platile lui (zi, suma, bacsis, cont) se corecteaza sau se sterg
+  (stergere logica) si se adauga plati noi; un rand gol arata in gri comerciantul care sta acolo in alte luni si se
+  completeaza la fel; „+ rand” adauga un comerciant nou in categorie. Ce se scrie devine o cheltuiala obisnuita in
+  portofel (`source = 'manual'`); ziua propusa este 13 in lunile trecute si ziua de azi in luna curenta; contul
+  propus este ultimul folosit (tinut in browser). O plata de mana la un comerciant care are deja rand importat in
+  luna aceea se alatura acelui rand. Lunile merg pana la luna curenta, iar toate categoriile active apar, chiar goale.
+  Doar de citit: categoria Datorii, zona de solduri de sub TOTAL, veniturile. Dupa o scriere pagina reface situatiile
+  din randurile tinute local, fara a reciti baza. Cardul „Grafice” din portofel ramane mereu vizibil, spune ce ii
+  lipseste si are legaturi catre „Luna ca in Excel” si catre toate graficele. Verificat: autotest (plata de mana se
+  alatura randului importat), `tools/e2e.sh`, capturi pe `app/dev/punte-preview.html` (`&auto=rand|nou|gol`), cu baza
+  simulata. Neverificat: scrierea din pagina reala, cu sesiunea utilizatorului. Urmeaza: export / backup; scriere si
+  pentru solduri si venituri in aceeasi vedere, daca utilizatorul o cere.

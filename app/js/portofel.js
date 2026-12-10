@@ -438,9 +438,17 @@
           C.hbars({ items: tagItems, unit: cur })));
       }
     }
-    if (!parts.length) return null;
+    // Cardul ramane mereu vizibil: cand nu are ce desena spune de ce, in loc sa dispara.
+    var missing = [];
+    if (!cur) missing.push('nicio cheltuiala introdusa luna aceasta');
+    if (!Object.keys(byCurrency).some(function (c) { return byCurrency[c].length >= 2; })) missing.push('mai putin de doua conturi cu bani in aceeasi moneda');
     return el('section', { class: 'card', id: 'grafice' }, el('h2', null, 'Grafice'),
-      el('p', { class: 'muted' }, 'Cheltuielile includ bacsisul. Transferurile intre conturi nu sunt cheltuieli.'), el('div', { class: 'two' }, parts));
+      el('p', null, el('a', { href: 'index.html?sursa=portofel&tab=luna&excel' }, 'Luna ca in Excel (cu scriere)'), ' · ',
+        el('a', { href: 'index.html?sursa=portofel&tab=grafice' }, 'Toate graficele si situatiile'), ' (pe tot istoricul, inclusiv ce a venit din import)'),
+      parts.length
+        ? [el('p', { class: 'muted' }, 'Aici: soldurile de azi si luna curenta. Cheltuielile includ bacsisul. Transferurile intre conturi nu sunt cheltuieli.'), el('div', { class: 'two' }, parts)]
+        : null,
+      missing.length ? el('p', { class: 'muted' }, (parts.length ? 'Lipsesc de aici: ' : 'Aici apar soldurile de azi si cheltuielile lunii curente, dar deocamdata nu e nimic de desenat: ') + missing.join('; ') + '.') : null);
   }
 
   // ---------------------------------------------------------------- import din xlsx

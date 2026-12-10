@@ -46,6 +46,8 @@
       spend.push(x); keys[month] = 1;
     });
     (raw.snapshots || []).forEach(function (s) { keys[String(s.month).slice(0, 7)] = 1; });
+    // options.through = 'AAAA-LL': lunile merg pana la aceasta luna (de obicei cea curenta), ca sa se poata scrie in ea
+    if (options.through) keys[options.through] = 1;
     var sorted = Object.keys(keys).sort();
     if (!sorted.length) throw new Error('In portofel nu exista inca miscari in lei.');
 
@@ -63,24 +65,28 @@
     // 3. Categoriile: cele de cheltuieli din portofel care au miscari, in ordinea lor, apoi Datorii.
     var usedCat = {}, hasTransfers = false;
     spend.forEach(function (x) { if (x.transfer) hasTransfers = true; else usedCat[x.t.category_id || ''] = 1; });
-    var categories = (raw.categories || []).filter(function (c) { return c.kind === 'expense' && usedCat[c.id]; })
+    var categories = (raw.categories || []).filter(function (c) { return c.kind === 'expense' && (usedCat[c.id] || (options.allCategories && c.active !== false)); })
       .sort(function (a, b) { return (a.sort_order || 0) - (b.sort_order || 0) || a.name.localeCompare(b.name); })
       .map(function (c) { return { id: c.id, name: c.name, transfer: false }; });
     if (usedCat['']) categories.push({ id: '', name: 'Fara categorie', transfer: false });
     if (hasTransfers) categories.push({ id: '#transfer', name: TRANSFER_NAME, transfer: true });
     var catIndex = {};
-    categories.forEach(function (c, i) { c.index = i; catIndex[c.id] = i; c.baseRows = {}; c.extra = []; c.merchantRow = {}; });
+    categories.forEach(function (c, i) { c.index = i; catIndex[c.id] = i; c.baseRows = {}; c.extra = []; c.merchantRow = {}; c.slotName = {}; });
 
-    // 4. Grupurile: o celula din foaie sau, la miscarile de mana, luna + categorie + comerciant.
-    var groups = {}, order = [];
-    spend.forEach(function (x) {
+    // 4. Grupurile: o celula din foaie sau, la miscarile de mana, luna + categorie + comerciant. O plata de mana la un
+    //    comerciant care are deja rand importat in luna aceea se alatura acelui rand (asa se completeaza o luna veche).
+    var groups = {}, order = [], importedBy = {};
+    spend.filter(function (x) { return x.cell; }).concat(spend.filter(function (x) { return !x.cell; })).forEach(function (x) {
       var ci = x.transfer ? catIndex['#transfer'] : catIndex[x.t.category_id || ''];
       if (ci === undefined) return;
       var merchant = (x.t.merchant || '').trim().toLowerCase();
       var own = x.cell ? 'cell:' + x.cell : merchant ? 'm:' + merchant : x.t.note ? 'n:' + x.t.note.trim().toLowerCase() : 'id:' + x.t.id;
-      var gk = x.month + '|' + ci + '|' + own;
-      var g = groups[gk];
-      if (!g) { g = groups[gk] = { month: x.month, cat: ci, own: own, cell: x.cell, merchant: merchant, items: [] }; order.push(g); }
+      var gk = x.month + '|' + ci + '|' + own, mk = x.month + '|' + ci + '|' + merchant;
+      var g = groups[gk] || (!x.cell && merchant ? importedBy[mk] : null);
+      if (!g) {
+        g = groups[gk] = { month: x.month, cat: ci, own: own, cell: x.cell, merchant: merchant, items: [] }; order.push(g);
+        if (x.cell && merchant && !importedBy[mk]) importedBy[mk] = g;
+      }
       g.items.push(x);
     });
     order.sort(function (a, b) { return a.month < b.month ? -1 : a.month > b.month ? 1 : 0; });
@@ -92,6 +98,7 @@
       var c = categories[g.cat], r = rowOf(g.cell);
       c.baseRows[r] = 1; g.slot = 'r' + r;
       if (g.merchant && c.merchantRow[g.merchant] === undefined) c.merchantRow[g.merchant] = r;
+      if (g.merchant && !c.slotName[g.slot]) c.slotName[g.slot] = g.merchant;
     });
     var taken = {};
     order.forEach(function (g) { if (g.cell) taken[g.month + '|' + g.cat + '|' + g.slot] = 1; });
@@ -100,13 +107,17 @@
       var c = categories[g.cat], base = g.merchant ? c.merchantRow[g.merchant] : undefined;
       if (base !== undefined && !taken[g.month + '|' + g.cat + '|r' + base]) g.slot = 'r' + base;
       else { g.slot = 'x' + g.own; if (c.extra.indexOf(g.slot) < 0) c.extra.push(g.slot); }
+      if (g.merchant && !c.slotName[g.slot]) c.slotName[g.slot] = g.merchant;
       taken[g.month + '|' + g.cat + '|' + g.slot] = 1;
     });
-    var HEADER = 1, row = HEADER + 1;
+    // slots[rand] = { category, merchant }: comerciantul care sta de obicei pe acel rand, ca un rand gol sa poata fi completat
+    var HEADER = 1, row = HEADER + 1, slots = {};
     categories.forEach(function (c) {
       c.slotRow = {}; c.rowStart = row;
-      Object.keys(c.baseRows).map(Number).sort(function (a, b) { return a - b; }).forEach(function (r) { c.slotRow['r' + r] = row++; });
-      c.extra.forEach(function (s) { c.slotRow[s] = row++; });
+      function put(s) { slots[row] = { category: c.index, merchant: c.slotName[s] || '' }; c.slotRow[s] = row++; }
+      Object.keys(c.baseRows).map(Number).sort(function (a, b) { return a - b; }).forEach(function (r) { put('r' + r); });
+      c.extra.forEach(put);
+      if (row === c.rowStart) row++; // o categorie fara nicio miscare primeste un rand gol, ca sa se vada si sa se poata scrie in ea
       c.rowEnd = row - 1;
     });
     var totalRow = row;
@@ -120,7 +131,10 @@
     var lines = [];
     order.forEach(function (g) {
       var m = byKey[g.month], c = categories[g.cat];
-      g.items.sort(function (a, b) { return g.cell ? a.order - b.order : a.day - b.day || String(a.t.created_at || '').localeCompare(String(b.t.created_at || '')); });
+      g.items.sort(function (a, b) {
+        if (!!a.cell !== !!b.cell) return a.cell ? -1 : 1; // intai platile din foaie, in ordinea din formula
+        return a.cell ? a.order - b.order : a.day - b.day || String(a.t.created_at || '').localeCompare(String(b.t.created_at || ''));
+      });
       var terms = [], tip = 0, total = 0;
       g.items.forEach(function (x) {
         terms.push({ value: round2(x.amount), group: 0, ref: false }); total += x.amount;
@@ -145,7 +159,7 @@
         label: label, merchant: g.merchant || (g.cell ? '' : null), codes: [], split: null,
         valoare: total, yn: 1, cheltuit: total, missingSpent: false,
         formula: terms.length > 1 ? terms.map(function (t, i) { return (i && t.value >= 0 ? '+' : '') + t.value; }).join('') : '',
-        terms: terms, tip: round2(tip), comment: comment, manual: !g.cell
+        terms: terms, tip: round2(tip), comment: comment, manual: !g.cell, tx: g.items.map(function (x) { return x.t; })
       };
       if (!line.merchant) line.merchant = '';
       lines.push(line);
@@ -219,7 +233,7 @@
 
     var lastUsed = -1;
     months.forEach(function (m) { if (m.cheltuit !== 0) lastUsed = m.index; });
-    categories.forEach(function (c) { delete c.baseRows; delete c.extra; delete c.merchantRow; delete c.slotRow; });
+    categories.forEach(function (c) { delete c.baseRows; delete c.extra; delete c.merchantRow; delete c.slotRow; delete c.slotName; });
     var warnings = [];
     if (skippedCurrency) warnings.push(skippedCurrency + ' miscari din conturi in alta moneda decat RON nu intra in situatii.');
 
@@ -231,7 +245,7 @@
         lastUsedMonth: lastUsed >= 0 ? months[lastUsed].key : null, tipThreshold: options.tipThreshold || 0,
         transactionCount: (raw.transactions || []).length, importedCount: imported, skippedCurrency: skippedCurrency
       },
-      months: months, categories: categories, lines: lines, merchants: merchants, warnings: warnings, sourceCodes: {},
+      months: months, categories: categories, lines: lines, merchants: merchants, warnings: warnings, sourceCodes: {}, slots: slots,
       checks: { monthsMismatch: [], fractionalYn: [], unpaid: [], missingSpent: [],
         noLabel: lines.filter(function (l) { return !l.label; }), negative: lines.filter(function (l) { return l.cheltuit < 0; }), unparsed: [] }
     };
@@ -250,8 +264,8 @@
   }
   async function load(db, walletId, onProgress, pageSize) {
     function one(res, what) { if (res.error) throw new Error(what + ': ' + res.error.message); return res.data; }
-    var accounts = one(await db.from('accounts').select('id, name, currency').eq('wallet_id', walletId), 'conturi');
-    var categories = one(await db.from('categories').select('id, name, kind, sort_order').eq('wallet_id', walletId), 'categorii');
+    var accounts = one(await db.from('accounts').select('id, name, currency, active, deleted_at').eq('wallet_id', walletId).order('sort_order').order('name'), 'conturi');
+    var categories = one(await db.from('categories').select('id, name, kind, sort_order, active').eq('wallet_id', walletId), 'categorii');
     var transactions = await pages(function () {
       return db.from('transactions').select('id, kind, date, amount, tip, merchant, note, account_id, to_account_id, category_id, import_ref, created_at')
         .eq('wallet_id', walletId).is('deleted_at', null).order('date').order('id');

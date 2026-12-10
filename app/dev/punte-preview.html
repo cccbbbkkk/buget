@@ -85,7 +85,7 @@
       function query(table) {
         var q = { then: function (ok) { return Promise.resolve({ data: data[table] || [], error: null }).then(ok); },
           range: function (a, b) { return Promise.resolve({ data: (data[table] || []).slice(a, b + 1), error: null }); } };
-        ['select', 'eq', 'is', 'order', 'limit'].forEach(function (m) { q[m] = function () { return q; }; });
+        ['select', 'eq', 'is', 'order', 'limit', 'insert', 'update'].forEach(function (m) { q[m] = function () { return q; }; });
         return q;
       }
       window.supabase = { createClient: function () {
@@ -95,5 +95,23 @@
     })();
   </script>
   <script src="../js/ui.js"></script>
+  <script>
+    // ?auto=rand: deschide randul „magazin a” si adauga o plata; ?auto=nou: deschide „+ rand” in prima categorie; ?auto=gol: un rand gol cu nume gri
+    (function () {
+      var auto = new URLSearchParams(location.search).get("auto");
+      if (!auto) return;
+      setTimeout(function () {
+        if (auto === "nou") { document.querySelector("button.add-row").click(); return; }
+        if (auto === "gol") { document.querySelector("tr.can-edit .hint").closest("tr").click(); return; }
+        var row = Array.prototype.filter.call(document.querySelectorAll("tr.can-edit"), function (tr) { return /magazin a/.test(tr.textContent); })[0];
+        row.click();
+        setTimeout(function () {
+          var ed = document.querySelector("tr.ed .ed-row.new");
+          ed.querySelector(".ed-day").value = "27"; ed.querySelector(".ed-num").value = "10,50";
+          ed.querySelector("button.primary").click();
+        }, 300);
+      }, 1200);
+    })();
+  </script>
 </body>
 </html>

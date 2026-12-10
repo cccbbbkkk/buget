@@ -2,7 +2,7 @@
 (function (B) {
   'use strict';
 
-  var state = { data: null, wb: null, name: '', tab: 'rezumat', month: 0, tipThreshold: 15, merchantFilter: '', chartYear: 'all', chartMonth: '', monthView: '', legacyCompact: false };
+  var state = { data: null, wb: null, wallet: null, edit: null, editMsg: '', busy: false, name: '', tab: 'rezumat', month: 0, tipThreshold: 15, merchantFilter: '', chartYear: 'all', chartMonth: '', monthView: '', legacyCompact: false };
   var $ = function (id) { return document.getElementById(id); };
 
   // h('td', {class:'n'}, 'text', nod, ...) -> element
@@ -49,6 +49,7 @@
   // Orice set de date in forma scoasa de chelt.js: dintr-un fisier (wb) sau din portofel (prin bridge.js, fara wb).
   function setDataset(d, name, wb) {
     state.wb = wb || null; state.name = name; state.data = d;
+    if (!isWallet(d)) state.wallet = null;
     var last = 0;
     d.months.forEach(function (m) { if (m.cheltuit !== 0) last = m.index; });
     state.month = last;
@@ -79,14 +80,136 @@
       if (!members.data.length) { say(''); showError('Contul tau nu are inca un portofel. Creeaza-l din pagina „Portofel”.'); return; }
       var wallet = members.data[0].wallets;
       var raw = await B.bridge.load(walletDb, wallet.id, function (n) { say('Citesc portofelul: ' + nf0.format(n) + ' miscari...'); });
-      var d = B.bridge.build(raw);
+      state.wallet = { id: wallet.id, name: wallet.name, raw: raw };
+      state.edit = null; state.editMsg = '';
+      var d = buildWallet();
       say('');
-      setDataset(d, 'portofelul „' + wallet.name + '”: ' + nf0.format(d.meta.transactionCount) + ' miscari' +
-        (d.meta.skippedCurrency ? ' (' + nf0.format(d.meta.skippedCurrency) + ' in alta moneda decat RON nu sunt incluse)' : ''));
+      setDataset(d, walletTitle(d));
     } catch (err) {
       say('');
       showError('Portofelul nu a putut fi citit: ' + (err && err.message ? err.message : err));
     }
+  }
+  function thisMonth() { var t = new Date(); return t.getFullYear() + '-' + ('0' + (t.getMonth() + 1)).slice(-2); }
+  function buildWallet() { return B.bridge.build(state.wallet.raw, { through: thisMonth(), allCategories: true }); }
+  function walletTitle(d) {
+    return 'portofelul „' + state.wallet.name + '”: ' + nf0.format(d.meta.transactionCount) + ' miscari' +
+      (d.meta.skippedCurrency ? ' (' + nf0.format(d.meta.skippedCurrency) + ' in alta moneda decat RON nu sunt incluse)' : '');
+  }
+  // Dupa o scriere: setul de date se reface din randurile tinute in pagina (fara a reciti baza), pe aceeasi luna.
+  function rebuildWallet() {
+    var key = state.data.months[state.month].key;
+    var d = buildWallet();
+    state.data = d;
+    d.months.forEach(function (m) { if (m.key === key) state.month = m.index; });
+    $('source-name').textContent = walletTitle(d);
+    var y = window.scrollY;
+    render();
+    window.scrollTo(0, y);
+  }
+
+  // ---------- scriere din vederea „Ca in Excel” (doar pentru portofel) ----------
+  function parseAmount(text) {
+    var clean = String(text || '').trim().replace(/\s/g, '').replace(',', '.');
+    if (!/^-?\d+(\.\d{1,2})?$/.test(clean)) return null;
+    return parseFloat(clean);
+  }
+  function newId() {
+    if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) { var r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3) | 8).toString(16); });
+  }
+  function writableAccounts() {
+    return state.wallet.raw.accounts.filter(function (a) { return a.currency === 'RON' && !a.deleted_at && a.active !== false; });
+  }
+  function lastAccount() {
+    var saved = null;
+    try { saved = window.localStorage.getItem('buget-cont'); } catch (e) { /* fara stocare locala */ }
+    var list = writableAccounts();
+    return list.some(function (a) { return a.id === saved; }) ? saved : (list[0] ? list[0].id : '');
+  }
+  // Citeste campurile unei plati din editor; intoarce { error } sau valorile.
+  function readPayment(m, f) {
+    var days = new Date(parseInt(m.key.slice(0, 4), 10), parseInt(m.key.slice(5), 10), 0).getDate();
+    var day = parseInt(f.day.value, 10), amount = parseAmount(f.amount.value), tip = f.tip.value.trim() === '' ? 0 : parseAmount(f.tip.value);
+    if (!(day >= 1 && day <= days) || String(day) !== f.day.value.trim()) return { error: 'Ziua trebuie sa fie intre 1 si ' + days + '.' };
+    if (amount === null || amount === 0) return { error: 'Suma nu este un numar (exemplu: 45,90). Pentru un retur pune minus in fata.' };
+    if (tip === null || tip < 0) return { error: 'Bacsisul trebuie sa fie un numar pozitiv sau gol.' };
+    if (!f.account.value) return { error: 'Alege contul. Daca lista e goala, adauga un cont in lei din pagina „Portofel”.' };
+    return { date: m.key + '-' + ('0' + day).slice(-2), amount: amount, tip: tip, account_id: f.account.value };
+  }
+  async function writeTx(action, row, id) {
+    if (state.busy) return;
+    state.busy = true; state.editMsg = '';
+    try {
+      var list = state.wallet.raw.transactions, res;
+      if (action === 'insert') {
+        res = await walletDb.from('transactions').insert(row);
+        if (!res.error) list.push(Object.assign({ to_account_id: null, import_ref: null, created_at: new Date().toISOString() }, row));
+      } else if (action === 'update') {
+        res = await walletDb.from('transactions').update(row).eq('id', id);
+        if (!res.error) list.forEach(function (t) { if (t.id === id) Object.assign(t, row); });
+      } else {
+        res = await walletDb.from('transactions').update({ deleted_at: new Date().toISOString() }).eq('id', id);
+        if (!res.error) state.wallet.raw.transactions = list.filter(function (t) { return t.id !== id; });
+      }
+      if (res.error) throw new Error(res.error.message);
+      if (row && row.account_id) { try { window.localStorage.setItem('buget-cont', row.account_id); } catch (e) { /* fara stocare locala */ } }
+      state.editMsg = action === 'insert' ? 'Plata adaugata.' : action === 'update' ? 'Plata modificata.' : 'Plata stearsa.';
+    } catch (err) {
+      state.editMsg = '✗ Nu s-a salvat: ' + (err && err.message ? err.message : err);
+    } finally { state.busy = false; }
+    rebuildWallet();
+  }
+  // Editorul care se deschide sub un rand: platile randului, una pe linie, si o linie goala pentru o plata noua.
+  // target: { line } (rand cu plati), { merchant } (rand gol al unui comerciant) sau { fresh: true } (rand nou in categorie).
+  function paymentEditor(m, c, target) {
+    var accounts = writableAccounts(), isNow = m.key === thisMonth();
+    function fields(t) {
+      var f = {
+        day: h('input', { type: 'text', inputmode: 'numeric', class: 'ed-day', 'aria-label': 'Ziua', value: t ? parseInt(String(t.date).slice(8, 10), 10) : (isNow ? new Date().getDate() : 13) }),
+        amount: h('input', { type: 'text', inputmode: 'decimal', class: 'ed-num', 'aria-label': 'Suma', placeholder: 'suma', value: t ? String(t.amount).replace('.', ',') : '' }),
+        tip: h('input', { type: 'text', inputmode: 'decimal', class: 'ed-num', 'aria-label': 'Bacsis', placeholder: 'bacsis', value: t && Number(t.tip) ? String(t.tip).replace('.', ',') : '' }),
+        account: h('select', { 'aria-label': 'Contul' }, accounts.map(function (a) { return h('option', { value: a.id, selected: a.id === (t ? t.account_id : lastAccount()) }, a.name); }))
+      };
+      // contul unei plati vechi poate sa nu mai fie in lista (inactiv sau in alta moneda): ramane cum este
+      if (t && !accounts.some(function (a) { return a.id === t.account_id; })) {
+        var old = state.wallet.raw.accounts.filter(function (a) { return a.id === t.account_id; })[0];
+        f.account.insertBefore(h('option', { value: t.account_id, selected: true }, old ? old.name : 'cont necunoscut'), f.account.firstChild);
+      }
+      return f;
+    }
+    // mesajul de eroare se scrie pe loc, fara redesenare, ca sa nu se piarda ce s-a tastat
+    var msgBox = h('p', { class: 'note' + (state.editMsg.charAt(0) === '✗' ? ' error' : ''), role: 'status', hidden: !state.editMsg }, state.editMsg);
+    function fail(msg) { msgBox.textContent = '✗ ' + msg; msgBox.className = 'note error'; msgBox.hidden = false; }
+    var rows = [];
+    (target.line ? target.line.tx : []).forEach(function (t) {
+      var f = fields(t);
+      rows.push(h('div', { class: 'ed-row' }, f.day, f.amount, f.tip, f.account,
+        h('button', { type: 'button', onclick: function () { var v = readPayment(m, f); if (v.error) return fail(v.error); writeTx('update', v, t.id); } }, 'Salveaza'),
+        h('button', { type: 'button', class: 'danger', onclick: function () {
+          if (window.confirm('Stergi plata de ' + f2(Number(t.amount) + Number(t.tip || 0)) + ' lei din ' + parseInt(String(t.date).slice(8, 10), 10) + ' ' + m.label + '?')) writeTx('delete', null, t.id);
+        } }, 'Sterge'),
+        t.import_ref ? h('span', { class: 'muted' }, 'din import') : null));
+    });
+    var nf = fields(null);
+    var name = target.fresh ? h('input', { type: 'text', class: 'ed-name', 'aria-label': 'Comerciantul sau ce este', placeholder: 'comerciant (ex. magazin)' }) : null;
+    function add() {
+      var v = readPayment(m, nf), merchant = target.fresh ? name.value.trim().toLowerCase() : target.line ? target.line.merchant : target.merchant;
+      if (target.fresh && !merchant) return fail('Scrie comerciantul sau ce este cheltuiala.');
+      if (v.error) return fail(v.error);
+      writeTx('insert', { id: newId(), wallet_id: state.wallet.id, kind: 'expense', date: v.date, account_id: v.account_id, category_id: c.id,
+        amount: v.amount, tip: v.tip, merchant: merchant || null, note: null });
+    }
+    [nf.day, nf.amount, nf.tip].concat(name ? [name] : []).forEach(function (inp) { inp.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') add(); }); });
+    rows.push(h('div', { class: 'ed-row new' }, name, nf.day, nf.amount, nf.tip, nf.account,
+      h('button', { type: 'button', class: 'primary', onclick: add }, target.fresh ? 'Adauga randul' : 'Adauga plata')));
+    setTimeout(function () { (name || nf.amount).focus(); }, 0);
+    return h('tr', { class: 'ed' }, h('td', { colspan: 7 },
+      h('div', { class: 'ed-head' }, h('strong', null, target.fresh ? 'Rand nou in ' + c.name : (target.line ? target.line.label || target.line.merchant : target.merchant) + ', ' + m.label),
+        h('span', { class: 'muted' }, ' zi · suma · bacsis · cont'),
+        h('button', { type: 'button', onclick: function () { state.edit = null; state.editMsg = ''; render(); } }, 'Inchide')),
+      msgBox,
+      rows));
   }
   async function loadBuffer(buffer, name, persist) {
     showError('');
@@ -105,7 +228,7 @@
     if (persist) B.store.save({ kind: 'demo', name: 'demo', savedAt: Date.now() });
   }
   function reset(clearStore) {
-    state.data = null; state.wb = null; state.name = ''; state.tab = 'rezumat'; state.merchantFilter = '';
+    state.data = null; state.wb = null; state.wallet = null; state.edit = null; state.name = ''; state.tab = 'rezumat'; state.merchantFilter = '';
     $('file').value = '';
     $('start').hidden = false; $('work').hidden = true; $('source').hidden = true;
     $('view').textContent = '';
@@ -241,18 +364,29 @@
     function num(v) { return v === null || v === undefined || v === 0 ? '' : f2(v); }
     function cell(v, cls, title) { return h('td', { class: cls || null, title: title || null }, v); }
     var rows = [];
+    // In portofel se poate scrie: un rand cu plati sau randul gol al unui comerciant se deschide la atingere.
+    var canWrite = isWallet(d) && !!state.wallet, ed = canWrite ? state.edit : null;
+    function open(e) { return function () { state.edit = ed && ed.cat === e.cat && ed.row === e.row && !!ed.fresh === !!e.fresh ? null : e; state.editMsg = ''; render(); }; }
     d.categories.forEach(function (c) {
+      var writable = canWrite && !c.transfer && c.id !== '';
       for (var r = c.rowStart; r <= c.rowEnd; r++) {
-        var l = byRow[r], first = r === c.rowStart;
-        if (!l && !first && state.legacyCompact) continue;
-        rows.push(h('tr', { class: first ? 'cat-start' : null },
+        var l = byRow[r], first = r === c.rowStart, slot = d.slots ? d.slots[r] : null;
+        var hint = !l && slot && slot.merchant ? slot.merchant : '';
+        var isOpen = ed && !ed.fresh && ed.cat === c.index && ed.row === r;
+        if (!l && !first && state.legacyCompact && !isOpen) continue;
+        var click = writable && (l || hint) ? open({ cat: c.index, row: r }) : null;
+        rows.push(h('tr', { class: (first ? 'cat-start' : '') + (click ? ' can-edit' : '') + (isOpen ? ' is-open' : '') || null, onclick: click,
+            tabindex: click ? 0 : null, onkeydown: click ? function (ev) { if (ev.key === 'Enter' && ev.target === ev.currentTarget) ev.currentTarget.click(); } : null },
           h('th', { class: 'rownum', scope: 'row' }, r),
-          cell(first ? c.name : '', 'cat'),
-          h('td', { class: 'ce' }, l ? l.label : '', l && l.comment ? h('span', { class: 'cmt', title: l.comment }, ' 💬') : null),
+          h('td', { class: 'cat' }, first ? c.name : '', first && writable ? h('button', { type: 'button', class: 'add-row', title: 'Rand nou in ' + c.name,
+            onclick: function (ev) { ev.stopPropagation(); open({ cat: c.index, row: 0, fresh: true })(); } }, '+ rand') : null),
+          h('td', { class: 'ce' }, l ? l.label : hint ? h('span', { class: 'hint' }, hint) : '', l && l.comment ? h('span', { class: 'cmt', title: l.comment }, ' 💬') : null),
           cell(l ? num(l.valoare) : '', 'n' + (l && l.formula ? ' has-f' : ''), l && l.formula ? '=' + l.formula : null),
           cell(l && l.yn !== null ? l.yn : '', 'n'),
           cell(l ? num(l.cheltuit) : '', 'n' + (l && l.missingSpent ? ' miss' : '')),
           cell(first ? num(m.byCategory[c.index].cheltuit) : '', 'n tcat')));
+        if (isOpen) rows.push(paymentEditor(m, c, l ? { line: l } : { merchant: hint }));
+        if (first && ed && ed.fresh && ed.cat === c.index) rows.push(paymentEditor(m, c, { fresh: true }));
       }
     });
     rows.push(h('tr', { class: 'total' }, h('th', { class: 'rownum', scope: 'row' }, meta.totalRow), cell('TOTAL', 'cat'), cell('estimat', 'ce'),
@@ -279,7 +413,8 @@
         h('h2', { style: 'margin:0' }, m.label + ', ca in foaia de calcul'),
         h('label', null, h('input', { type: 'checkbox', checked: state.legacyCompact, onchange: function (ev) { state.legacyCompact = ev.target.checked; render(); } }), ' ascunde randurile goale')),
       h('p', { class: 'muted' }, isWallet(d)
-        ? 'Refacut din miscarile din portofel: fiecare rand strange platile aceluiasi comerciant din luna, iar o suma subliniata arata platile una cate una cand tii cursorul pe ea; 💬 = comentariu. Randurile sunt renumerotate (cele nefolosite niciodata lipsesc). Doar citire.'
+        ? 'Fiecare rand strange platile aceluiasi comerciant din luna. Atinge un rand ca sa-i vezi platile, sa le corectezi sau sa adaugi una; un rand gol cu nume gri este al unui comerciant din alte luni si se completeaza la fel; „+ rand” adauga un comerciant nou in categorie. ' +
+          'Ce scrii aici ajunge in portofel ca o cheltuiala obisnuita. Datorii si zona de solduri de sub TOTAL sunt doar de citit. Randurile sunt renumerotate fata de fisier.'
         : 'Numerele din stanga sunt randurile din fisier, literele de sus coloanele lunii. Tine cursorul pe o suma subliniata ca sa vezi formula; 💬 = comentariu. Doar citire.'),
       h('div', { class: 'scroll' }, h('table', { class: 'legacy' },
         h('thead', null,
@@ -677,6 +812,7 @@
       if (params.get('an')) state.chartYear = params.get('an');
       if (params.get('luna')) state.chartMonth = params.get('luna');
       if (params.has('excel')) state.monthView = 'excel';
+      if (params.has('excel') && isWallet(state.data)) state.month = state.data.months.length - 1; // luna curenta, gata de completat
       if (VIEWS[params.get('tab')]) { state.tab = params.get('tab'); render(); }
     }
     if (params.get('sursa') === 'portofel') { loadWallet().then(applyParams); return; }

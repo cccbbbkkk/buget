@@ -197,3 +197,18 @@ table.legacy td.tcat { font-weight: 600; }
 table.legacy tr.total td, table.legacy tr.total th { border-top: 2px solid var(--text); font-weight: 600; }
 table.legacy tr.acc td { background: var(--page); }
 table.legacy tr.sum td { font-weight: 600; }
+
+/* „Ca in Excel” cu scriere (doar peste datele din portofel) */
+table.legacy tr.can-edit { cursor: pointer; }
+table.legacy tr.can-edit:hover td, table.legacy tr.can-edit:focus-visible td, table.legacy tr.is-open td { background: var(--warning-bg); }
+table.legacy .hint { color: var(--text-2); font-style: italic; }
+table.legacy .add-row { float: right; margin-left: 8px; padding: 0 6px; min-height: 22px; font-size: 11px; font-weight: 400; }
+table.legacy tr.ed td { background: var(--page); padding: 10px 12px; border-left: 3px solid var(--series); }
+.ed-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
+.ed-head button { margin-left: auto; }
+.ed-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0; }
+.ed-row.new { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line); }
+.ed-row input, .ed-row select, .ed-row button { min-height: 34px; }
+.ed-row .ed-day { width: 48px; text-align: right; }
+.ed-row .ed-num { width: 92px; text-align: right; }
+.ed-row .ed-name { width: 200px; }
