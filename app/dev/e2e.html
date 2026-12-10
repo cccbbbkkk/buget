@@ -30,6 +30,8 @@
       var params = new URLSearchParams(location.search);
       var cfg = window.Buget.config;
       var db = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });
+      var db2 = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: 'buget-e2e-2' } });
+      var guestUser = null;
       var made = { tx: [], tags: [], accounts: [] };
       var wallet = null;
 
@@ -224,7 +226,7 @@
         check('import: miscarile introduse de mana raman', manual.length === made.tx.length, manual.length + ' din ' + made.tx.length);
         if (imported.created.categories.length) must(await db.from('categories').delete().in('id', imported.created.categories), 'curatenie categorii');
 
-        // 12. invitatii (doar ce se poate verifica cu un singur cont de test: primirea propriu-zisa cere un al doilea cont)
+        // 12. invitatii, ce se poate verifica cu un singur cont (primirea propriu-zisa este la pasul 13)
         var old = must(await db.from('wallet_invites').select('id').eq('wallet_id', wallet).is('accepted_at', null), 'invitatii vechi');
         for (var oi = 0; oi < old.length; oi++) must(await db.rpc('cancel_invite', { p_invite: old[oi].id }), 'curatenie invitatii');
         var guest = 'invitat.test@example.invalid';
@@ -244,6 +246,40 @@
         check('membri: administratorul nu se poate scoate singur', !!removeSelf.error, removeSelf.error && removeSelf.error.message);
         must(await db.rpc('cancel_invite', { p_invite: inv1 }), 'anulare invitatie');
         check('invitatie: anularea o scoate din lista', must(await db.from('wallet_invites').select('id').eq('wallet_id', wallet).is('accepted_at', null), 'invitatii').length === 0);
+
+        // 13. primirea invitatiei, cu al doilea cont de test (data/private/test-account-2.txt), daca exista
+        if (params.get('email2')) {
+          var login2 = await db2.auth.signInWithPassword({ email: params.get('email2'), password: params.get('password2') });
+          if (login2.error) throw new Error('login cont 2: ' + login2.error.message);
+          guestUser = login2.data.user;
+          check('login cu al doilea cont de test', !!guestUser);
+          // ramasita dintr-o rulare oprita la jumatate
+          if (must(await db.from('wallet_members').select('user_id').eq('wallet_id', wallet).eq('user_id', guestUser.id), 'membri').length)
+            must(await db.rpc('remove_member', { p_wallet: wallet, p_user: guestUser.id }), 'scoatere ramasita');
+          check('contul 2 nu vede portofelul inainte de invitatie', must(await db2.from('accounts').select('id').eq('wallet_id', wallet), 'conturi 2').length === 0);
+          var inv = must(await db.rpc('invite_member', { p_wallet: wallet, p_email: guestUser.email.toUpperCase(), p_display_name: 'Invitat' }), 'invitatie cont 2');
+          var joined = must(await db2.rpc('accept_invites'), 'accept 2');
+          check('contul 2 primeste invitatia la intrare', joined >= 1, joined);
+          var membership = must(await db2.from('wallet_members').select('role, display_name').eq('wallet_id', wallet).eq('user_id', guestUser.id), 'membru 2');
+          check('contul 2 este membru obisnuit, cu numele din invitatie', membership.length === 1 && membership[0].role === 'member' && membership[0].display_name === 'Invitat',
+            membership.length ? membership[0].role + ' / ' + membership[0].display_name : 'lipsa');
+          var accA = must(await db.from('accounts').select('id').eq('wallet_id', wallet), 'conturi 1').length;
+          var accB = must(await db2.from('accounts').select('id').eq('wallet_id', wallet), 'conturi 2').length;
+          check('contul 2 vede aceleasi conturi ca administratorul', accA > 0 && accA === accB, accB + ' din ' + accA);
+          var accepted = must(await db.from('wallet_invites').select('accepted_at, accepted_by').eq('id', inv), 'invitatie primita');
+          check('invitatia apare ca primita, de contul 2', accepted.length === 1 && !!accepted[0].accepted_at && accepted[0].accepted_by === guestUser.id);
+          check('a doua intrare nu mai adauga nimic', must(await db2.rpc('accept_invites'), 'accept 2 repetat') === 0);
+          var guestInvite = await db2.rpc('invite_member', { p_wallet: wallet, p_email: 'altul@example.invalid', p_display_name: 'X' });
+          check('un membru obisnuit nu poate invita', !!guestInvite.error, guestInvite.error && guestInvite.error.message);
+          check('un membru obisnuit nu vede invitatiile', must(await db2.from('wallet_invites').select('id').eq('wallet_id', wallet), 'invitatii 2').length === 0);
+          var guestRemove = await db2.rpc('remove_member', { p_wallet: wallet, p_user: user.id });
+          check('un membru obisnuit nu poate scoate administratorul', !!guestRemove.error, guestRemove.error && guestRemove.error.message);
+          must(await db.rpc('remove_member', { p_wallet: wallet, p_user: guestUser.id }), 'scoatere cont 2');
+          check('dupa scoatere, contul 2 nu mai vede portofelul', must(await db2.from('accounts').select('id').eq('wallet_id', wallet), 'conturi 2').length === 0);
+          guestUser = null;
+        } else {
+          log.push('     (primirea invitatiei nu s-a testat: lipseste data/private/test-account-2.txt)');
+        }
       } catch (err) {
         failed++; log.push('EXCEPTIE: ' + (err && err.message ? err.message : err));
       }
@@ -253,11 +289,13 @@
         if (made.tx.length) must(await db.from('transactions').delete().in('id', made.tx), 'curatenie tranzactii');
         if (made.tags.length) must(await db.from('tags').delete().in('id', made.tags), 'curatenie etichete');
         if (made.accounts.length) must(await db.from('accounts').delete().in('id', made.accounts), 'curatenie conturi');
+        if (guestUser) must(await db.rpc('remove_member', { p_wallet: wallet, p_user: guestUser.id }), 'curatenie membru 2');
         log.push('     curatenie: sterse ' + made.tx.length + ' cheltuieli, ' + made.tags.length + ' etichete, ' + made.accounts.length + ' conturi de test');
       } catch (err) {
         failed++; log.push('CURATENIE ESUATA: ' + err.message);
       }
       await db.auth.signOut();
+      await db2.auth.signOut();
 
       log.unshift(failed ? 'REZULTAT: ' + failed + ' ESUATE' : 'REZULTAT: TOATE AU TRECUT');
       document.getElementById('out').textContent = log.join('\n');

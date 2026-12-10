@@ -234,10 +234,11 @@ Din validarea modelului v0.1 pe dump (2026-11-20, detalii in `analiza-chelt.md`,
   de litere mari) ajung in acelasi cont, iar un rezumat arata pe loc ce conturi se vor crea. Pe fisierul real: 27 de
   randuri de venit -> 21 de conturi propuse, inainte de orice redenumire. Pentru a se aplica, importul existent se
   sterge si se reia.
-- **2026-12-10 (invitatii in portofel)**: `supabase/migrations/0006_invitatii.sql` (de rulat de utilizator): tabel
+- **2026-12-10 (invitatii in portofel)**: `supabase/migrations/0006_invitatii.sql` (rulata de utilizator): tabel
   `wallet_invites`, functiile `invite_member`, `cancel_invite`, `accept_invites`, `remove_member`, `is_wallet_admin`.
   Aplicatia nu trimite e-mailuri: administratorul scrie adresa si numele in cardul „Membri”; persoana devine membru la
   prima intrare in aplicatie cu acea adresa (doar adrese confirmate). Contul ei il poate crea administratorul in
   Supabase (Add user, Auto Confirm, parola temporara). Cine are mai multe portofele alege din cardul „Membri”;
   alegerea se tine in browser si o foloseste si pagina de situatii. Administratorul poate scoate un membru (nu pe sine);
-  miscarile raman. Neverificat: primirea invitatiei, care cere un al doilea cont de test.
+  miscarile raman. Verificat in testul cap-coada cu un al doilea cont de test (`data/private/test-account-2.txt`):
+  primirea, drepturile de membru obisnuit, scoaterea din portofel.

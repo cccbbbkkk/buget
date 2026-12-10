@@ -15,6 +15,13 @@ enc() { printf '%s' "$1" | od -An -tx1 | tr -d ' \n' | sed 's/../%&/g'; }
 EDGE="/c/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"
 PROFILE="$(cygpath -w "${TMPDIR:-/tmp}/buget-e2e-edge")"
 URL="file:///$(cygpath -m "$ROOT")/app/dev/e2e.html?email=$(enc "$EMAIL")&password=$(enc "$PASS")"
+# Optional, al doilea cont (acelasi format), pentru primirea invitatiei in portofel: data/private/test-account-2.txt
+FILE2="$ROOT/data/private/test-account-2.txt"
+if [ -f "$FILE2" ]; then
+  EMAIL2="$(sed -n '1p' "$FILE2" | tr -d '\r\n ')"
+  PASS2="$(sed -n '2p' "$FILE2" | tr -d '\r\n')"
+  [ -n "$EMAIL2" ] && [ -n "$PASS2" ] && URL="$URL&email2=$(enc "$EMAIL2")&password2=$(enc "$PASS2")"
+fi
 "$EDGE" --headless=new --disable-gpu --no-first-run --user-data-dir="$PROFILE" --allow-file-access-from-files \
   --timeout=60000 --virtual-time-budget=60000 --dump-dom "$URL" 2>/dev/null |
   sed -n '/<pre/,/<\/pre>/p' | sed -e 's/<[^>]*>//g' -e 's/&gt;/>/g' -e 's/&lt;/</g' -e 's/&amp;/\&/g'
