@@ -75,10 +75,13 @@
       var session = await walletDb.auth.getSession();
       var user = session.data && session.data.session ? session.data.session.user : null;
       if (!user) { say(''); showError('Nu esti autentificat. Deschide intai pagina „Portofel”, intra in cont, apoi revino aici.'); return; }
-      var members = await walletDb.from('wallet_members').select('wallet_id, wallets (id, name)').eq('user_id', user.id).limit(1);
+      var members = await walletDb.from('wallet_members').select('wallet_id, created_at, wallets (id, name)').eq('user_id', user.id).order('created_at', { ascending: false });
       if (members.error) throw new Error(members.error.message);
       if (!members.data.length) { say(''); showError('Contul tau nu are inca un portofel. Creeaza-l din pagina „Portofel”.'); return; }
-      var wallet = members.data[0].wallets;
+      // acelasi portofel ca cel deschis ultima data in pagina „Portofel” (portofel.js il tine minte)
+      var saved = null;
+      try { saved = window.localStorage.getItem('buget-portofel'); } catch (e) { /* fara stocare locala */ }
+      var wallet = (members.data.filter(function (m) { return m.wallet_id === saved; })[0] || members.data[0]).wallets;
       var raw = await B.bridge.load(walletDb, wallet.id, function (n) { say('Citesc portofelul: ' + nf0.format(n) + ' miscari...'); });
       state.wallet = { id: wallet.id, name: wallet.name, raw: raw };
       state.edit = null; state.editMsg = '';

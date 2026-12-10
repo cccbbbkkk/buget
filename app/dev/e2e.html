@@ -223,6 +223,27 @@
         var manual = must(await db.from('transactions').select('id').in('id', made.tx), 'miscari de mana');
         check('import: miscarile introduse de mana raman', manual.length === made.tx.length, manual.length + ' din ' + made.tx.length);
         if (imported.created.categories.length) must(await db.from('categories').delete().in('id', imported.created.categories), 'curatenie categorii');
+
+        // 12. invitatii (doar ce se poate verifica cu un singur cont de test: primirea propriu-zisa cere un al doilea cont)
+        var old = must(await db.from('wallet_invites').select('id').eq('wallet_id', wallet).is('accepted_at', null), 'invitatii vechi');
+        for (var oi = 0; oi < old.length; oi++) must(await db.rpc('cancel_invite', { p_invite: old[oi].id }), 'curatenie invitatii');
+        var guest = 'invitat.test@example.invalid';
+        var badMail = await db.rpc('invite_member', { p_wallet: wallet, p_email: 'fara-arond', p_display_name: 'X' });
+        check('invitatie: adresa gresita este refuzata', !!badMail.error, badMail.error && badMail.error.message);
+        var inv1 = must(await db.rpc('invite_member', { p_wallet: wallet, p_email: '  Invitat.Test@Example.invalid ', p_display_name: 'Invitat' }), 'invitatie');
+        var inv2 = must(await db.rpc('invite_member', { p_wallet: wallet, p_email: guest, p_display_name: 'Invitat 2' }), 'invitatie repetata');
+        var pending = must(await db.from('wallet_invites').select('id, email, display_name').eq('wallet_id', wallet).is('accepted_at', null), 'invitatii');
+        check('invitatie: adresa se salveaza cu litere mici, iar a doua invitatie o actualizeaza pe prima', inv1 === inv2 && pending.length === 1 && pending[0].email === guest && pending[0].display_name === 'Invitat 2',
+          pending.length + ' in asteptare');
+        var self = await db.rpc('invite_member', { p_wallet: wallet, p_email: user.email, p_display_name: 'Eu' });
+        check('invitatie: un membru existent nu poate fi invitat', !!self.error, self.error && self.error.message);
+        var direct = await db.from('wallet_invites').insert({ wallet_id: wallet, email: 'altul@example.invalid', display_name: 'X' });
+        check('invitatie: scrierea directa in tabel este refuzata', !!direct.error, direct.error && direct.error.code);
+        check('invitatie: fara invitatii pe adresa mea, nu intru in alt portofel', must(await db.rpc('accept_invites'), 'accept') === 0);
+        var removeSelf = await db.rpc('remove_member', { p_wallet: wallet, p_user: user.id });
+        check('membri: administratorul nu se poate scoate singur', !!removeSelf.error, removeSelf.error && removeSelf.error.message);
+        must(await db.rpc('cancel_invite', { p_invite: inv1 }), 'anulare invitatie');
+        check('invitatie: anularea o scoate din lista', must(await db.from('wallet_invites').select('id').eq('wallet_id', wallet).is('accepted_at', null), 'invitatii').length === 0);
       } catch (err) {
         failed++; log.push('EXCEPTIE: ' + (err && err.message ? err.message : err));
       }

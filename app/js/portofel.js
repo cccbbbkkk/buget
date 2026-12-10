@@ -12,6 +12,7 @@
     draftTags: {} // etichetele bifate in formularul de cheltuiala
   };
   var $ = function (id) { return document.getElementById(id); };
+  var WALLET_KEY = 'buget-portofel'; // portofelul ales pe acest dispozitiv (cand utilizatorul are mai multe); citit si de ui.js
   var nf2 = new Intl.NumberFormat('ro-RO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
   var ACCOUNT_TYPES = [
@@ -508,18 +509,20 @@
 
   // ---------------------------------------------------------------- import din xlsx
   function setImportPlan(d, name) {
-    var p = B.importer.plan(d), keys = B.importer.accountKeys(p), choice = {};
+    var p = B.importer.plan(d), keys = B.importer.accountKeys(p), choice = {}, names = {};
     keys.forEach(function (k) {
       var same = state.accounts.filter(function (a) { return a.name.toLowerCase() === k.suggest.toLowerCase(); })[0];
       choice[k.key] = same ? same.id : 'new';
+      names[k.key] = k.suggest;
     });
-    state.importPlan = { p: p, name: name, keys: keys, choice: choice };
+    state.importPlan = { p: p, name: name, keys: keys, choice: choice, names: names };
   }
 
   function importCard() {
     var I = B.importer;
     if (!I || !B.chelt) return null;
     var ip = state.importPlan, nf0 = new Intl.NumberFormat('ro-RO');
+    function newName(k) { return (ip.names[k.key] || '').trim(); }
     var progress = el('p', { class: 'muted', role: 'status' });
 
     async function readFile(file) {
@@ -537,8 +540,10 @@
       var mapping = {};
       ip.keys.forEach(function (k) {
         var v = ip.choice[k.key];
-        mapping[k.key] = v === '' ? null : v === 'new' ? { create: k.suggest, type: k.type } : { id: v };
+        mapping[k.key] = v === '' ? null : v === 'new' ? { create: newName(k), type: k.type } : { id: v };
       });
+      var empty = ip.keys.filter(function (k) { return ip.choice[k.key] === 'new' && !newName(k); });
+      if (empty.length) return message('Scrie numele contului nou pentru: ' + empty.map(function (k) { return k.label; }).join('; ') + '.', true);
       state.busy = true; message('');
       try {
         var res = await I.run(db, state.wallet.id, ip.p, mapping, function (done, total) {
@@ -573,7 +578,7 @@
     if (ip) {
       var s = ip.p.stats, total = ip.p.movements.length;
       var options = function (k) {
-        return [el('option', { value: 'new', selected: ip.choice[k.key] === 'new' }, 'cont nou: „' + k.suggest + '”'),
+        return [el('option', { value: 'new', selected: ip.choice[k.key] === 'new' }, 'cont nou, cu numele de alaturi'),
           el('option', { value: '', selected: ip.choice[k.key] === '' }, ip.p.names.unassigned)].concat(
           state.accounts.map(function (a) { return el('option', { value: a.id, selected: ip.choice[k.key] === a.id }, a.name + ' (' + a.currency + ')'); }));
       };
@@ -592,13 +597,50 @@
             'averea totala exista in ' + nf0.format(s.netWorthMonths) + ' luni. Nu sunt miscari si nu schimba soldurile.')),
         el('p', { class: 'muted' }, 'Soldurile de azi nu se schimba: conturile noi pornesc cu sold 0 la data de azi, iar miscarile vechi nu intra in sold.'));
       if (ip.keys.length) {
+        // Rezumatul conturilor care se vor crea; se actualizeaza la fiecare tasta, fara redesenare (ca sa nu se piarda focusul).
+        var summary = el('div', { class: 'note', role: 'status' });
+        var updateSummary = function () {
+          var groups = {}, order = [], existing = {}, unassigned = 0;
+          ip.keys.forEach(function (k) {
+            var v = ip.choice[k.key];
+            if (v === '') { unassigned += k.count; return; }
+            if (v !== 'new') { existing[v] = (existing[v] || 0) + k.count; return; }
+            var n = newName(k), key = n.toLowerCase();
+            if (!n) return;
+            var same = state.accounts.filter(function (a) { return a.name.toLowerCase() === key; })[0];
+            if (same) { existing[same.id] = (existing[same.id] || 0) + k.count; return; }
+            if (!groups[key]) { groups[key] = { name: n, rows: 0, count: 0 }; order.push(key); }
+            groups[key].rows++; groups[key].count += k.count;
+          });
+          summary.textContent = '';
+          add(summary, [
+            el('strong', null, order.length ? 'Se vor crea ' + order.length + ' conturi noi: ' : 'Nu se creeaza conturi noi din tabel.'),
+            order.map(function (key, i) { var g = groups[key]; return (i ? '; ' : '') + g.name + (g.rows > 1 ? ' (' + g.rows + ' randuri unite)' : ''); }).join(''),
+            Object.keys(existing).length ? el('div', null, 'In conturi existente: ' + Object.keys(existing).map(function (id) {
+              var a = state.accounts.filter(function (x) { return x.id === id; })[0];
+              return (a ? a.name : '?') + ' (' + nf0.format(existing[id]) + ' miscari)';
+            }).join('; ') + '.') : null,
+            unassigned ? el('div', null, nf0.format(unassigned) + ' miscari din tabel merg pe „' + ip.p.names.unassigned + '”.') : null]);
+        };
         body.push(el('h3', null, 'Pe ce cont merge fiecare'),
+          el('p', { class: 'muted' }, 'Doua randuri cu acelasi nume de cont nou ajung in acelasi cont (literele mari nu conteaza). ' +
+            'Asa poti uni, de exemplu, doua prescurtari ale aceluiasi card. Numele randului din foaie ramane in nota fiecarei miscari.'),
           el('div', { class: 'scroll' }, el('table', null,
             el('thead', null, el('tr', null, el('th', { scope: 'col' }, 'In foaie'), el('th', { scope: 'col', class: 'n' }, 'Miscari'), el('th', { scope: 'col' }, 'Cont in portofel'))),
             el('tbody', null, ip.keys.map(function (k) {
+              var nameInput = el('input', { type: 'text', 'aria-label': 'Numele contului nou pentru ' + k.label, value: ip.names[k.key], maxlength: 60,
+                list: 'import-names', style: 'min-width:180px', hidden: ip.choice[k.key] !== 'new' || null,
+                oninput: function (ev) { ip.names[k.key] = ev.target.value; updateSummary(); } });
               return el('tr', null, el('td', null, k.label), el('td', { class: 'n' }, nf0.format(k.count)),
-                el('td', null, el('select', { 'aria-label': 'Cont pentru ' + k.label, onchange: function (ev) { ip.choice[k.key] = ev.target.value; } }, options(k))));
-            })))));
+                el('td', null, el('div', { class: 'row' },
+                  el('select', { 'aria-label': 'Cont pentru ' + k.label, onchange: function (ev) {
+                    ip.choice[k.key] = ev.target.value; nameInput.hidden = ev.target.value !== 'new'; updateSummary();
+                  } }, options(k)), nameInput)));
+            })))),
+          // propunerile de nume, ca acelasi nume sa poata fi ales usor pe mai multe randuri
+          el('datalist', { id: 'import-names' }, ip.keys.map(function (k) { return el('option', { value: k.suggest }); })),
+          summary);
+        updateSummary();
       }
       body.push(
         state.importCount > 0 ? el('p', { class: 'note' }, 'Exista deja miscari importate. Sterge-le intai, ca sa nu apara de doua ori.') : null,
@@ -611,7 +653,60 @@
       el('summary', null, el('strong', null, 'Import din fisierul xlsx'), state.importCount > 0 ? ' (' + nf0.format(state.importCount) + ' miscari importate)' : ''), body));
   }
 
-  function viewMain() { return [state.showPassword ? passwordCard() : null, entryCard(), accountsCard(), chartsCard(), listCard(), importCard()]; }
+  // ---------------------------------------------------------------- membri si invitatii
+  function membersCard() {
+    var isAdmin = state.member && state.member.role === 'admin';
+    async function call(fn, args, done) {
+      if (state.busy) return;
+      state.busy = true; message('');
+      try {
+        var res = await db.rpc(fn, args);
+        if (res.error) throw res.error;
+        await refresh(done);
+      } catch (err) { message(explain(err), true); } finally { state.busy = false; }
+    }
+    var email = el('input', { type: 'email', required: true, autocomplete: 'off', placeholder: 'adresa@exemplu.ro' });
+    var name = el('input', { type: 'text', required: true, maxlength: 40, placeholder: 'cum apare in portofel' });
+    var switcher = (state.memberships || []).length > 1
+      ? el('p', null, 'Esti membru in mai multe portofele. Portofelul deschis: ',
+          el('select', { 'aria-label': 'Portofelul deschis', onchange: function (ev) {
+            try { window.localStorage.setItem(WALLET_KEY, ev.target.value); } catch (e) { /* fara stocare locala */ }
+            load();
+          } }, state.memberships.map(function (m) { return el('option', { value: m.wallet_id, selected: m.wallet_id === state.wallet.id }, m.wallets.name); })))
+      : null;
+    return el('section', { class: 'card', id: 'membri' },
+      el('details', { open: state.openMembers || null, ontoggle: function (ev) { state.openMembers = ev.target.open; } },
+        el('summary', null, el('strong', null, 'Membri'), ' (' + state.members.length + ')'),
+        switcher,
+        el('ul', null, state.members.map(function (m) {
+          var me = state.user && m.user_id === state.user.id;
+          return el('li', null, m.display_name + (me ? ' (tu)' : '') + (m.role === 'admin' ? ' · administrator' : ''),
+            isAdmin && !me ? [' ', el('button', { type: 'button', class: 'danger', onclick: function () {
+              if (window.confirm('Il scoti pe ' + m.display_name + ' din portofel? Miscarile introduse de el raman; doar nu le mai vede.')) {
+                call('remove_member', { p_wallet: state.wallet.id, p_user: m.user_id }, m.display_name + ' nu mai este membru.');
+              }
+            } }, 'Scoate')] : null);
+        })),
+        isAdmin && state.invites === null ? el('p', { class: 'note' }, 'Invitatiile au nevoie de fisierul supabase/migrations/0006_invitatii.sql, rulat in SQL Editor.') : null,
+        isAdmin && state.invites && state.invites.length ? [el('h3', null, 'Invitatii in asteptare'), el('ul', null, state.invites.map(function (i) {
+          return el('li', null, i.display_name + ' · ' + i.email + ' ',
+            el('button', { type: 'button', onclick: function () { call('cancel_invite', { p_invite: i.id }, 'Invitatia pentru ' + i.email + ' a fost anulata.'); } }, 'Anuleaza'));
+        }))] : null,
+        isAdmin && state.invites ? [
+          el('h3', null, 'Invita pe cineva'),
+          el('form', { class: 'form', onsubmit: function (ev) {
+            ev.preventDefault();
+            call('invite_member', { p_wallet: state.wallet.id, p_email: email.value, p_display_name: name.value },
+              'Invitatie salvata pentru ' + email.value.trim().toLowerCase() + '. Persoana devine membru cand intra prima data in aplicatie cu aceasta adresa.');
+          } }, field('E-mail', email), field('Nume', name), el('button', { type: 'submit', class: 'primary' }, 'Invita')),
+          el('p', { class: 'muted' }, 'Aplicatia nu trimite e-mailuri de invitatie. Persoana trebuie doar sa intre in aplicatie cu adresa de mai sus: ',
+            'cel mai simplu, ii creezi contul tu in Supabase (Authentication → Users → Add user → Create new user, cu „Auto Confirm User” bifat si o parola temporara), ',
+            'ii dai parola, iar ea intra si si-o schimba din „Parola”. La prima intrare vede direct acest portofel.')
+        ] : null,
+        !isAdmin ? el('p', { class: 'muted' }, 'Doar administratorul portofelului poate invita sau scoate membri.') : null));
+  }
+
+  function viewMain() { return [state.showPassword ? passwordCard() : null, entryCard(), accountsCard(), chartsCard(), listCard(), membersCard(), importCard()]; }
 
   // ---------------------------------------------------------------- date
   async function loadData() {
@@ -628,9 +723,12 @@
       // cheltuielile lunii curente, pentru grafice (lista de mai sus se opreste la 50 de miscari)
       db.from('transactions').select('kind, date, amount, tip, account_id, category_id, transaction_tags (tag_id)')
         .eq('wallet_id', w).is('deleted_at', null).eq('kind', 'expense').gte('date', today().slice(0, 7) + '-01').limit(5000),
-      db.from('transactions').select('id', { count: 'exact', head: true }).eq('wallet_id', w).eq('source', 'import')
+      db.from('transactions').select('id', { count: 'exact', head: true }).eq('wallet_id', w).eq('source', 'import'),
+      // invitatiile in asteptare (le vede doar administratorul); lipsesc daca 0006 nu a fost rulat, fara sa opreasca pagina
+      db.from('wallet_invites').select('id, email, display_name, created_at').eq('wallet_id', w).is('accepted_at', null).order('created_at')
     ]);
-    results.forEach(function (r) { if (r.error) throw r.error; });
+    results.slice(0, 8).forEach(function (r) { if (r.error) throw r.error; });
+    state.invites = results[8].error ? null : results[8].data;
     state.members = results[0].data;
     state.accounts = results[1].data;
     state.balances = {};
@@ -645,13 +743,24 @@
   async function load() {
     message('');
     try {
-      var members = await db.from('wallet_members').select('wallet_id, display_name, role, wallets (id, name)').eq('user_id', state.user.id).limit(1);
+      // Invitatiile pe adresa utilizatorului se primesc la fiecare intrare (fara efect daca nu are niciuna).
+      var accepted = await db.rpc('accept_invites');
+      var joined = !accepted.error && accepted.data > 0;
+      var members = await db.from('wallet_members').select('wallet_id, display_name, role, created_at, wallets (id, name)')
+        .eq('user_id', state.user.id).order('created_at', { ascending: false });
       if (members.error) throw members.error;
       if (!members.data.length) { show(viewNewWallet()); return; }
-      state.member = members.data[0];
-      state.wallet = members.data[0].wallets;
+      state.memberships = members.data;
+      // Portofelul ales ultima data pe acest dispozitiv; altfel cel in care a intrat cel mai recent (de exemplu prin invitatie).
+      var saved = null;
+      try { saved = window.localStorage.getItem(WALLET_KEY); } catch (e) { /* fara stocare locala */ }
+      var pick = (!joined && members.data.filter(function (m) { return m.wallet_id === saved; })[0]) || members.data[0];
+      state.member = pick;
+      state.wallet = pick.wallets;
+      try { window.localStorage.setItem(WALLET_KEY, pick.wallet_id); } catch (e) { /* fara stocare locala */ }
       await loadData();
       show(viewMain());
+      if (joined) message('Ai fost adaugat in portofelul „' + state.wallet.name + '”.');
     } catch (err) {
       show(el('p', { class: 'muted' }, 'Datele nu au putut fi incarcate.'));
       message(explain(err), true);

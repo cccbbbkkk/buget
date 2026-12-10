@@ -227,3 +227,17 @@ Din validarea modelului v0.1 pe dump (2026-11-20, detalii in `analiza-chelt.md`,
   contul lor de aplicatie nu cere cont in panoul Supabase; il creeaza administratorul din Authentication → Users →
   Add user (cu „Auto Confirm User”), ca la contul de test, iar ei intra cu parola si o schimba. Ramane de facut:
   invitarea in portofel (azi un cont nou isi face portofel propriu). SMTP propriu doar daca vrem e-mailuri catre ei.
+- **2026-12-10 (unificarea conturilor la import)**: cerut de utilizator (prea multe conturi create din randurile de
+  venit). Numele de cont propus pentru un rand de venit pierde zilele si sumele („<nume> 11”, „<nume> 30” -> „<nume>”;
+  „cash 22-8” -> „cash”), iar tot ce incepe cu „retur” merge pe „Retururi”; numele randului din foaie ramane in nota
+  fiecarui venit. In tabelul de potrivire numele contului nou se poate scrie; randurile cu acelasi nume (fara diferenta
+  de litere mari) ajung in acelasi cont, iar un rezumat arata pe loc ce conturi se vor crea. Pe fisierul real: 27 de
+  randuri de venit -> 21 de conturi propuse, inainte de orice redenumire. Pentru a se aplica, importul existent se
+  sterge si se reia.
+- **2026-12-10 (invitatii in portofel)**: `supabase/migrations/0006_invitatii.sql` (de rulat de utilizator): tabel
+  `wallet_invites`, functiile `invite_member`, `cancel_invite`, `accept_invites`, `remove_member`, `is_wallet_admin`.
+  Aplicatia nu trimite e-mailuri: administratorul scrie adresa si numele in cardul „Membri”; persoana devine membru la
+  prima intrare in aplicatie cu acea adresa (doar adrese confirmate). Contul ei il poate crea administratorul in
+  Supabase (Add user, Auto Confirm, parola temporara). Cine are mai multe portofele alege din cardul „Membri”;
+  alegerea se tine in browser si o foloseste si pagina de situatii. Administratorul poate scoate un membru (nu pe sine);
+  miscarile raman. Neverificat: primirea invitatiei, care cere un al doilea cont de test.

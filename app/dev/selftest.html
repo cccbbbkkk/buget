@@ -202,6 +202,8 @@
         chartsCheck('demo', demo);
         var seg = B.importer.segments('magazin rf12.14.20 bm.17.25', 'magazin', { rf: 1, bm: 1 });
         check('import: zile si prescurtari din eticheta', seg.length === 2 && seg[0].code === 'rf' && seg[0].days.join() === '12,14,20' && seg[1].code === 'bm' && seg[1].days.join() === '17,25', JSON.stringify(seg));
+        var G = B.importer.accountGroup, groups = ['ion 11', 'ion 3', 'cash 22-8', 'lichid depo ron5.17', 'depo ron 16', 'retur magazin 21 x 6', 'Retururi', 'cc eur +320', 'bonuri ana'].map(G);
+        check('import: randurile de venit se unesc pe nume, fara zile si sume', groups.join('|') === 'ion|ion|cash|lichid depo ron|depo ron|retururi|retururi|cc eur|bonuri ana', groups.join('|'));
         bridgeCheck('demo', demo, importCheck('demo', demo));
         showCharts(demo);
         log.push('demo: ' + JSON.stringify(s));

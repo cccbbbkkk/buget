@@ -34,9 +34,19 @@
     return out;
   }
 
+  // Numele de cont propus pentru un rand de venit din foaie: fara zile si sume („ion 11” si „ion 30” -> „ion”,
+  // „cash 22-8” -> „cash”), iar tot ce incepe cu „retur” merge pe un singur cont „retururi”. Numele randului din
+  // foaie ramane in nota fiecarui venit, deci se vede de unde a venit.
+  function accountGroup(label) {
+    var s = String(label || '').trim().toLowerCase();
+    if (/^retur/.test(s)) return 'retururi';
+    var g = s.replace(/[+\-]?\d+(?:[.,\-]\d+)*/g, ' ').replace(/[\s+\-.,]+$/, '').replace(/\s+/g, ' ').trim();
+    return g || s || 'fara nume';
+  }
+
   function plan(d, options) {
     options = options || {};
-    var known = d.sourceCodes || {}, movements = [], snapshots = [], codes = {}, incomeAccounts = {}, categories = {}, incomeCategories = {};
+    var known = d.sourceCodes || {}, movements = [], snapshots = [], codes = {}, incomeAccounts = {}, incomeLabels = {}, categories = {}, incomeCategories = {};
     var stats = { months: 0, expense: 0, income: 0, transfer: 0, realDay: 0, defaultDay: 0, unassigned: 0, tips: 0, adjustments: 0, incomeRealDay: 0, snapshotMonths: 0, netWorthMonths: 0, badMonths: [] };
     var lastUsed = -1;
     d.months.forEach(function (m) { if (m.cheltuit !== 0) lastUsed = m.index; });
@@ -125,11 +135,15 @@
       });
       (m.incomes || []).forEach(function (inc, k) {
         if (!inc.received) return;
-        var label = (inc.account || '').trim().toLowerCase() || 'fara nume';
+        var raw = (inc.account || '').trim().toLowerCase() || 'fara nume', label = accountGroup(raw);
         var adjust = inc.amount < 0;
         var category = adjust ? ADJUST : inc.source === 'chirie' ? 'Chirie' : 'Salariu';
         var key = inc.source === 'chirie' ? 'none' : 'acc:' + label;
-        if (key !== 'none') incomeAccounts[label] = (incomeAccounts[label] || 0) + 1;
+        if (key !== 'none') {
+          incomeAccounts[label] = (incomeAccounts[label] || 0) + 1;
+          var seen = incomeLabels[label] || (incomeLabels[label] = []);
+          if (seen.indexOf(raw) < 0) seen.push(raw);
+        }
         incomeCategories[category] = (incomeCategories[category] || 0) + 1;
         movements.push({ kind: 'income', date: iso(m.key, inc.day || DEFAULT_DAY), amount: round2(inc.amount), tip: 0, account: key, category: category,
           merchant: null, note: (adjust ? 'ajustare de lamurit (scadere in formula soldului), randul „' : 'venit, randul „') + (inc.account || '') + '” din foaie',
@@ -156,19 +170,23 @@
       if (rc.netWorthEur !== null && rc.netWorthEur !== undefined) stats.netWorthMonths++;
     });
 
-    return { movements: movements, snapshots: snapshots, codes: codes, incomeAccounts: incomeAccounts, categories: categories, incomeCategories: incomeCategories,
+    return { movements: movements, snapshots: snapshots, codes: codes, incomeAccounts: incomeAccounts, incomeLabels: incomeLabels, categories: categories, incomeCategories: incomeCategories,
       stats: stats, sourceCodes: known, names: { unassigned: UNASSIGNED, loans: LOANS } };
   }
 
   // Conturile propuse pentru fiecare prescurtare / rand de venit. Utilizatorul le poate schimba inainte de import.
   // Intoarce [{ key, label, count, suggest }], unde suggest este numele contului nou propus.
+  function capital(s) { return s ? s.charAt(0).toUpperCase() + s.slice(1) : s; }
   function accountKeys(p) {
     var out = [];
     Object.keys(p.codes).sort(function (a, b) { return p.codes[b] - p.codes[a]; }).forEach(function (c) {
-      out.push({ key: 'code:' + c, label: 'prescurtarea „' + c + '” din etichete', count: p.codes[c], suggest: p.sourceCodes[c] || c, type: CODE_TYPE[c] || 'current' });
+      out.push({ key: 'code:' + c, label: 'prescurtarea „' + c + '” din etichete', count: p.codes[c], suggest: capital(p.sourceCodes[c] || c), type: CODE_TYPE[c] || 'current' });
     });
     Object.keys(p.incomeAccounts).sort(function (a, b) { return p.incomeAccounts[b] - p.incomeAccounts[a]; }).forEach(function (a) {
-      out.push({ key: 'acc:' + a, label: 'venituri pe randul „' + a + '”', count: p.incomeAccounts[a], suggest: a, type: /bonuri/.test(a) ? 'meal_vouchers' : 'current' });
+      var rows = (p.incomeLabels && p.incomeLabels[a]) || [a];
+      var shown = rows.slice(0, 4).map(function (r) { return '„' + r + '”'; }).join(', ') + (rows.length > 4 ? ' si inca ' + (rows.length - 4) : '');
+      out.push({ key: 'acc:' + a, label: 'venituri pe ' + (rows.length > 1 ? 'randurile ' : 'randul ') + shown, count: p.incomeAccounts[a], suggest: capital(a),
+        type: /bonuri/.test(a) ? 'meal_vouchers' : /depo/.test(a) ? 'deposit' : /cash|ca\$h/.test(a) ? 'cash' : 'current' });
     });
     return out;
   }
@@ -263,6 +281,6 @@
     return res.count || 0;
   }
 
-  B.importer = { plan: plan, accountKeys: accountKeys, run: run, remove: remove, count: count, segments: segments, toRows: toRows,
+  B.importer = { plan: plan, accountKeys: accountKeys, run: run, remove: remove, count: count, segments: segments, accountGroup: accountGroup, toRows: toRows,
     DEFAULT_DAY: DEFAULT_DAY, LOANS: LOANS };
 })(window.Buget = window.Buget || {});

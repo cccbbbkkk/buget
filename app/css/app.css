@@ -212,3 +212,4 @@ table.legacy tr.ed td { background: var(--page); padding: 10px 12px; border-left
 .ed-row .ed-day { width: 48px; text-align: right; }
 .ed-row .ed-num { width: 92px; text-align: right; }
 .ed-row .ed-name { width: 200px; }
+#import td input[type="text"] { min-height: 34px; }
