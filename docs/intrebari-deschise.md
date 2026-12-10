@@ -214,3 +214,16 @@ Din validarea modelului v0.1 pe dump (2026-11-20, detalii in `analiza-chelt.md`,
   alatura randului importat), `tools/e2e.sh`, capturi pe `app/dev/punte-preview.html` (`&auto=rand|nou|gol`), cu baza
   simulata. Neverificat: scrierea din pagina reala, cu sesiunea utilizatorului. Urmeaza: export / backup; scriere si
   pentru solduri si venituri in aceeasi vedere, daca utilizatorul o cere.
+- **2026-12-10 (intrare cu cod din e-mail)**: cerut de utilizator (linkul merge doar in browserul in care e deschis,
+  incomod pe mai multe dispozitive). Pagina portofelului cere acum codul din e-mail (`verifyOtp`, tip `email`);
+  linkul ramane valabil. Necesita o schimbare facuta de utilizator in Supabase: Authentication → Emails → sablonul
+  „Magic Link” trebuie sa contina `{{ .Token }}`. Neverificat. Constatat de utilizator: Supabase permite editarea
+  sabloanelor doar cu SMTP propriu (nu cere plan platit, cere un serviciu de e-mail: Gmail cu parola de aplicatie,
+  Brevo, Resend). Pagina spune deocamdata „daca are un cod, scrie-l aici; daca are doar un link, deschide-l”.
+  De hotarat: parola (fara serviciu extern) sau SMTP propriu (necesar oricum la invitarea membrilor).
+- **2026-12-10 (intrare cu parola)**: hotarat de utilizator: parola, fara serviciu de e-mail extern. Ecranul de intrare
+  are e-mail + parola („Intra”) si „Trimite-mi un link de intrare” (prima data sau parola uitata); butonul „Parola” din
+  antet deschide cardul in care se pune sau se schimba parola (`updateUser`, minim 8 caractere). Membrii familiei:
+  contul lor de aplicatie nu cere cont in panoul Supabase; il creeaza administratorul din Authentication → Users →
+  Add user (cu „Auto Confirm User”), ca la contul de test, iar ei intra cu parola si o schimba. Ramane de facut:
+  invitarea in portofel (azi un cont nou isi face portofel propriu). SMTP propriu doar daca vrem e-mailuri catre ei.

@@ -11,7 +11,7 @@
        ca ecranul de dupa login sa poata fi verificat vizual (?edit deschide formularul de cont). Nu scrie nicaieri. -->
   <header class="top">
     <h1>Buget <span>portofel (previzualizare, date fictive)</span></h1>
-    <div class="source"><span id="who"></span><button type="button" id="btn-logout" hidden>Iesi din cont</button></div>
+    <div class="source"><span id="who"></span><button type="button" id="btn-password" hidden>Parola</button><button type="button" id="btn-logout" hidden>Iesi din cont</button></div>
   </header>
   <main>
     <p id="message" class="note" role="status" hidden></p>
@@ -49,7 +49,7 @@
           from: query,
           rpc: function () { return Promise.resolve({ data: W, error: null }); },
           auth: {
-            onAuthStateChange: function (cb) { setTimeout(function () { cb('INITIAL_SESSION', { user: { id: U1, email: 'ana@exemplu.ro' } }); }, 0); },
+            onAuthStateChange: function (cb) { setTimeout(function () { cb('INITIAL_SESSION', /[?&]login/.test(location.search) ? null : { user: { id: U1, email: 'ana@exemplu.ro' } }); }, 0); },
             signOut: function () { return Promise.resolve({}); }
           }
         };
@@ -75,6 +75,7 @@
     if (new URLSearchParams(location.search).has('transfer')) {
       setTimeout(function () { var rows = document.querySelectorAll('td.actions button'); if (rows.length) rows[0].click(); }, 300);
     }
+    if (new URLSearchParams(location.search).has('parola')) setTimeout(function () { document.getElementById('btn-password').click(); }, 400);
     if (new URLSearchParams(location.search).has('import')) {
       setTimeout(function () { Buget.portofel.previewImport(Buget.chelt.analyze(Buget.demo.build()), 'date demonstrative'); document.getElementById('import').scrollIntoView(); }, 300);
     }

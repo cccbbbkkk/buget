@@ -86,24 +86,79 @@
   // ---------------------------------------------------------------- login
   function viewLogin(sentTo) {
     if (sentTo) {
+      // Codul din e-mail se poate scrie pe orice dispozitiv si in orice browser; linkul merge doar unde este deschis.
+      var code = el('input', { type: 'text', inputmode: 'numeric', autocomplete: 'one-time-code', required: true, maxlength: 10,
+        pattern: '[0-9 ]{6,12}', placeholder: '123456', style: 'max-width:180px;letter-spacing:2px' });
       return el('section', { class: 'card start' },
         el('h2', null, 'Verifica e-mailul'),
-        el('p', null, 'Am trimis un link de intrare la ', el('strong', null, sentTo), '. Deschide-l pe acest dispozitiv, in acelasi browser.'),
-        el('p', { class: 'muted' }, 'Linkul ajunge de obicei in mai putin de un minut; uita-te si in Spam.'),
-        el('button', { type: 'button', onclick: function () { show(viewLogin()); } }, 'Foloseste alta adresa'));
+        el('p', null, 'Am trimis un e-mail la ', el('strong', null, sentTo), '. Daca are un cod, scrie-l aici (merge pe orice dispozitiv, in orice browser); ' +
+          'daca are doar un link, deschide-l pe acest dispozitiv, in acest browser.'),
+        el('form', { class: 'form', onsubmit: async function (ev) {
+          ev.preventDefault();
+          message('');
+          var res = await db.auth.verifyOtp({ email: sentTo, token: code.value.replace(/\s/g, ''), type: 'email' });
+          if (res.error) return message('Codul nu a fost primit: ' + explain(res.error) + ' Daca a expirat, cere altul.', true);
+          // sesiunea noua ajunge prin onAuthStateChange, care deschide portofelul
+        } }, field('Codul din e-mail', code), el('button', { type: 'submit', class: 'primary' }, 'Intra')),
+        el('p', { class: 'muted' }, 'Uita-te si in Spam. ' +
+          'Dupa ce ai intrat, browserul tine minte sesiunea; nu e nevoie de cod la fiecare deschidere.'),
+        el('button', { type: 'button', onclick: function () { show(viewLogin()); } }, 'Foloseste alta adresa sau cere alt cod'));
     }
     var email = el('input', { type: 'email', required: true, autocomplete: 'email', placeholder: 'adresa@exemplu.ro' });
+    var password = el('input', { type: 'password', autocomplete: 'current-password', placeholder: 'parola' });
+    async function sendLink() {
+      message('');
+      var address = email.value.trim();
+      if (!email.checkValidity()) return message('Scrie intai adresa de e-mail.', true);
+      var res = await db.auth.signInWithOtp({ email: address, options: { emailRedirectTo: location.origin + location.pathname } });
+      if (res.error) return message(explain(res.error), true);
+      show(viewLogin(address));
+    }
     return el('section', { class: 'card start' },
       el('h2', null, 'Intra in portofel'),
-      el('p', null, 'Scrie adresa de e-mail si primesti un link de intrare. Nu exista parola.'),
       el('form', { class: 'form', onsubmit: async function (ev) {
         ev.preventDefault();
         message('');
-        var address = email.value.trim();
-        var res = await db.auth.signInWithOtp({ email: address, options: { emailRedirectTo: location.origin + location.pathname } });
-        if (res.error) return message(explain(res.error), true);
-        show(viewLogin(address));
-      } }, field('E-mail', email), el('button', { type: 'submit', class: 'primary' }, 'Trimite linkul')));
+        if (!password.value) return sendLink();
+        var res = await db.auth.signInWithPassword({ email: email.value.trim(), password: password.value });
+        if (res.error) {
+          return message(/invalid login credentials/i.test(res.error.message)
+            ? 'E-mailul sau parola nu se potrivesc. Daca nu ti-ai pus inca o parola sau ai uitat-o, foloseste „Trimite-mi un link de intrare”.'
+            : explain(res.error), true);
+        }
+        // sesiunea noua ajunge prin onAuthStateChange, care deschide portofelul
+      } }, field('E-mail', email), field('Parola', password), el('button', { type: 'submit', class: 'primary' }, 'Intra')),
+      el('p', { class: 'muted' }, 'Prima data, sau daca ai uitat parola: lasa parola goala si cere un link pe e-mail. ',
+        'Dupa ce ai intrat iti poti pune o parola din „Parola”, sus, si apoi intri cu ea pe orice dispozitiv.'),
+      el('button', { type: 'button', onclick: sendLink }, 'Trimite-mi un link de intrare'));
+  }
+
+  // ---------------------------------------------------------------- parola
+  // Parola se pune sau se schimba dupa ce utilizatorul a intrat (cu link sau cu parola veche).
+  function passwordCard() {
+    var p1 = el('input', { type: 'password', autocomplete: 'new-password', required: true, minlength: 8 });
+    var p2 = el('input', { type: 'password', autocomplete: 'new-password', required: true, minlength: 8 });
+    return el('section', { class: 'card', id: 'parola' },
+      el('h2', null, 'Parola ta'),
+      el('p', { class: 'muted' }, 'Cu o parola intri pe orice dispozitiv cu e-mailul si parola, fara sa mai astepti un e-mail. ' +
+        'Linkul pe e-mail ramane valabil, de exemplu daca uiti parola. Cel putin 8 caractere.'),
+      el('form', { class: 'form', onsubmit: async function (ev) {
+        ev.preventDefault();
+        message('');
+        if (p1.value !== p2.value) return message('Cele doua parole nu sunt la fel.', true);
+        if (p1.value.length < 8) return message('Parola trebuie sa aiba cel putin 8 caractere.', true);
+        var res = await db.auth.updateUser({ password: p1.value });
+        if (res.error) {
+          return message(/same_password|different from the old/i.test(res.error.code + ' ' + res.error.message) ? 'Aceasta este deja parola ta.'
+            : /reauthentication|recent/i.test(res.error.message) ? 'Pentru schimbare, iesi din cont, intra din nou cu link pe e-mail si reincearca.'
+            : explain(res.error), true);
+        }
+        state.showPassword = false;
+        show(viewMain());
+        message('Parola a fost salvata. De acum poti intra cu e-mailul si parola pe orice dispozitiv.');
+      } }, field('Parola noua', p1), field('Inca o data', p2),
+        el('button', { type: 'submit', class: 'primary' }, 'Salveaza parola'), ' ',
+        el('button', { type: 'button', onclick: function () { state.showPassword = false; show(viewMain()); } }, 'Renunta')));
   }
 
   // ---------------------------------------------------------------- portofel nou
@@ -556,7 +611,7 @@
       el('summary', null, el('strong', null, 'Import din fisierul xlsx'), state.importCount > 0 ? ' (' + nf0.format(state.importCount) + ' miscari importate)' : ''), body));
   }
 
-  function viewMain() { return [entryCard(), accountsCard(), chartsCard(), listCard(), importCard()]; }
+  function viewMain() { return [state.showPassword ? passwordCard() : null, entryCard(), accountsCard(), chartsCard(), listCard(), importCard()]; }
 
   // ---------------------------------------------------------------- date
   async function loadData() {
@@ -608,11 +663,18 @@
     state.user = user;
     $('who').textContent = user ? user.email : '';
     $('btn-logout').hidden = !user;
+    $('btn-password').hidden = !user;
     if (!user) { state.wallet = null; show(viewLogin()); return; }
     if (changed) load();
   }
 
   $('btn-logout').addEventListener('click', async function () { await db.auth.signOut(); });
+  $('btn-password').addEventListener('click', function () {
+    if (!state.wallet) return;
+    state.showPassword = !state.showPassword; message('');
+    show(viewMain());
+    if (state.showPassword) window.scrollTo(0, 0);
+  });
 
   // Linkul din e-mail aduce utilizatorul inapoi aici; biblioteca citeste sesiunea din adresa.
   var linkError = new URLSearchParams(location.hash.replace(/^#/, '')).get('error_description');
