@@ -247,3 +247,8 @@ Din validarea modelului v0.1 pe dump (2026-11-20, detalii in `analiza-chelt.md`,
   un cont cu exact acelasi nume). Solutie: cand nu exista import, cardul de import arata conturile fara nicio miscare
   (nici stearsa), fara constatari si cu sold de pornire 0, bifate, cu „Sterge conturile bifate” (stergere logica,
   `deleted_at`). Fara migrare noua. Stergerea unui cont oarecare din cardul „Conturi” ramane de discutat.
+- **2026-12-10 (versiunea in subsolul paginii)**: cerut de utilizator, ca dupa push sa vada ca s-a publicat. Workflow-ul
+  de publicare scrie `app/js/version.js` si `app/version.json` (commit, mesaj, ora publicarii); `js/footer.js` le arata
+  jos in `index.html` si `portofel.html` si, pe site, verifica `version.json` (ocolind memoria browserului) la deschidere
+  si la revenirea in pagina: daca s-a publicat alt commit, ofera „Reincarca pagina”. Publicarea ruleaza acum la orice
+  push pe main (inainte doar cand se schimba `app/`), ca subsolul sa arate mereu ultimul commit.

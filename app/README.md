@@ -45,6 +45,8 @@ Daca ceva nu este recunoscut, tabul „Verificari” spune ce lipseste.
 | `js/demo.js` | date demonstrative fictive, in aceeasi forma ca foaia reala |
 | `js/store.js` | pastrarea locala a ultimului fisier |
 | `js/bridge.js` | puntea portofel -> analiza: reface din miscarile si constatarile din baza setul de date al taburilor de analiza (`index.html?sursa=portofel`) |
+| `js/version.js` | versiunea publicata (in repo `null`; o rescrie workflow-ul de publicare, impreuna cu `version.json`) |
+| `js/footer.js` | subsolul paginii: commitul publicat si, pe site, anuntul cand s-a publicat altul („Reincarca pagina”) |
 | `js/import.js` | importul foii in portofel: planul de miscari si de constatari lunare (solduri, curs, avere), scrierea in transe, stergerea in bloc |
 | `js/charts.js` | graficele (SVG, fara biblioteci), folosite si de portofel; culorile sunt variabilele `--s1..--s8` din `css/app.css` |
 | `js/ui.js` | interfata |
