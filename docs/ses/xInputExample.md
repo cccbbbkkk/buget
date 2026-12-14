@@ -3,6 +3,49 @@
 Cel mai nou prompt sus. Se lipeste in chat-ul nou, deschis in workspace-ul `D:\work\buget` (fisierul
 `buget.code-workspace`).
 
+## 2026-12-14 - discutie despre un alt tip de portofel (sesiune separata)
+
+Sesiunea anterioara: `docs/ses/sesiune-buget-2612141639.md`. Completeaza randul cu „Tipul de portofel”.
+
+> Citeste `docs/agent-instructions.md` si `docs/intrebari-deschise.md` (sectiunea „D. Decise”, la zi pana la
+> 2026-12-14), apoi `docs/ses/sesiune-buget-2612141639.md` si `docs/model-domeniu.md`.
+>
+> Vreau sa discutam o sectiune separata a aplicatiei: **un alt tip de portofel**.
+> Tipul de portofel: [descrie aici, ex. „portofelul firmei / PFA”, „bani de buzunar ai copiilor”, „cheltuieli comune
+> cu prietenii la o vacanta”, „investitii / crypto”, „gestiunea unui imobil inchiriat”]. Ce vreau sa vad in el: [...].
+>
+> Nu scrie cod inca. Intai intelege ce exista: portofelul din `app/portofel.html` (Supabase; schema in
+> `supabase/migrations/0001`-`0006`: `wallets`, `wallet_members`, `accounts`, `categories`, `transactions`, `tags`,
+> `balance_snapshots`, `wallet_invites`; acces prin `is_wallet_member`), situatiile din `index.html?sursa=portofel`
+> (`app/js/bridge.js`), importul si exportul xlsx.
+> Apoi, cate o intrebare pe rand, in ordinea importantei, fiecare cu propunerea ta implicita:
+> 1. Este un portofel nou de acelasi fel (alt `wallet`, alti membri, aceleasi tabele) sau are nevoie de reguli /
+>    tabele proprii? Ce s-ar refolosi si ce nu.
+> 2. Cine are acces si cu ce drepturi (membrii de acum nu au drepturi pe sectiuni).
+> 3. Ce situatii si grafice ii trebuie si daca intra in „Ce bani am si unde” al portofelului familiei.
+> 4. Ce ar insemna in schema (migrare noua `0007_...sql`, pe care o rulez eu) si in interfata (de ex. alegerea
+>    felului portofelului la creare).
+> Fiecare decizie o notezi imediat in `docs/intrebari-deschise.md`.
+> Nu face commit; eu comit. `data/private/` nu se comite niciodata. Fara sume sau nume reale in fisierele din repo.
+
+## 2026-12-09 - cardul de credit (sesiune separata)
+
+> Citeste docs/agent-instructions.md si docs/intrebari-deschise.md (sectiunea „Decise” la zi), apoi
+> docs/model-domeniu.md si docs/analiza-chelt.md.
+>
+> Vreau sa discutam cum tratam cardul de credit in aplicatia de buget (portofelul din app/portofel.html, pe Supabase).
+> Nu scrie cod inca. Vreau parerea ta, cu argumente, pe rand, cate o intrebare o data, in ordinea importantei:
+> - cardul de credit e un cont cu sold negativ sau ceva separat?
+> - cand apare cheltuiala: la cumparare sau la plata facturii cardului?
+> - cum inregistrez plata catre card (transfer din contul curent?), dobanda, comisioanele, ratele fara dobanda,
+>   perioada de gratie si limita de credit?
+> - cum arata asta in „Ce bani am si unde” si in grafice?
+> - cum se potriveste cu ce exista in xlsx (prescurtarea `cc` din etichete)?
+>
+> Pentru fiecare da-mi o recomandare implicita si ce ar insemna in schema bazei de date (migrare noua numerotata in
+> supabase/migrations/, pe care o rulez eu). Decizia o noteaza imediat in docs/intrebari-deschise.md.
+> Nu face commit; eu comit. data/private/ nu se comite niciodata.
+
 ## Continuare de la sesiunea 2026-11-16 (docs/ses/sesiune-buget-2611160007.md) - raspunsuri la sectiunea A si model v0.2
 
 Contextul: proiectul inlocuieste `chelt.xlsx` (ian 2019 - oct 2025) cu o PWA de buget familial; xlsx-ul este decodat

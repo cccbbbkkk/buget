@@ -258,5 +258,6 @@ Din validarea modelului v0.1 pe dump (2026-11-20, detalii in `analiza-chelt.md`,
   Jurnal. Intra toate randurile, si cele sterse logic (coloana „Sters la”); numele apar in clar, iar id-urile din baza
   raman la sfarsitul fiecarei foi, ca datele sa poata fi refacute. Datele sunt celule simple (fara formule), datele
   calendaristice sunt date Excel. Importul inapoi dintr-un astfel de fisier nu exista inca (de facut la nevoie).
-  Verificat: autotest (fisierul se citeste inapoi), test cap-coada pe baza reala, pachetul validat cu .NET; neverificat
-  deschiderea in Excel (nu exista Excel pe masina de lucru).
+  Verificat: autotest (fisierul se citeste inapoi), test cap-coada pe baza reala, pachetul validat cu .NET, deschis in
+  OpenOffice Calc 4 (prin UNO): toate foile, datele ca date, sumele ca numere, si un fisier de 8000 de miscari.
+  Confirmat de utilizator (2026-12-14): fisierul se deschide bine si in Microsoft Excel.
