@@ -1,4 +1,4 @@
-# Modelul de domeniu, v0.1 (draft, 2026-11-16)
+# Modelul de domeniu, v0.2 (draft, 2026-11-16; portofelul de grup adaugat 2026-12-14)
 
 Draft de validat cu utilizatorul; intrebarile din `intrebari-deschise.md` sectiunea A pot schimba detalii (validarea
 din 2026-11-20 a adaugat A11-A16: venituri istorice, sold initial la trecere, plan cu venituri / transferuri, transferuri
@@ -100,5 +100,20 @@ Potrivirea manual vs. extras (C7, D2): pentru o linie noua se cauta tranzactiile
 | 144-154 lista depozitelor | conturi depozit, introduse la final cu datele la zi |
 | comentarii pe celule | `nota` pe tranzactie / punct de control |
 
+## 10. Portofelul de grup (adaugat 2026-12-14)
+Un al doilea fel de portofel (`wallets.kind = 'group'`), pentru cheltuieli comune cu prietenii, dupa modelul Tricount.
+Nu are conturi, categorii sau solduri de cont; reia membrii, invitatiile, regula de acces si jurnalul.
+| Entitate (tabel) | Campuri | Note |
+|---|---|---|
+| **portofel** (`wallets`) | + kind (personal / group); moneda = `base_currency`, aleasa la creare | felul si moneda nu se schimba dupa creare |
+| **participant** (`group_people`) | nume (unic in grup), user_id (optional) | legat de un cont la primirea invitatiei (`wallet_invites.person_id`); poate ramane doar un nume |
+| **cheltuiala de grup** (`group_entries`) | kind (expense / transfer), data, ce, suma, a_platit (participant), nota, creat_de, modificat_de, sters_la | transfer = rambursare de la `a_platit` catre singurul participant din parti |
+| **parte** (`group_shares`) | cheltuiala, participant, suma, fixata (bool) | suma partilor = suma cheltuielii, verificat de baza la sfarsitul fiecarei tranzactii |
+Reguli: soldul participantului = cat a platit + ce a dat ca rambursare - partea lui - ce a primit; suma soldurilor = 0.
+Impartirea: egal intre cei bifati; partile fixate raman, restul se imparte egal, banii ramasi merg la primii din lista.
+Scrierea doar prin functii (`save_group_entry`, `delete_group_entry`, `save_group_person`, `remove_group_person`,
+`create_group`, `delete_group`); orice membru scrie orice cheltuiala, doar administratorul gestioneaza participantii.
+
 ## Istoric versiuni
 - v0.1 (2026-11-16): prima versiune, din analiza xlsx-ului si raspunsurile de pana acum.
+- v0.2 (2026-12-14): sectiunea 10, portofelul de grup.

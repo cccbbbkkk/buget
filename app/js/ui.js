@@ -75,8 +75,10 @@
       var session = await walletDb.auth.getSession();
       var user = session.data && session.data.session ? session.data.session.user : null;
       if (!user) { say(''); showError('Nu esti autentificat. Deschide intai pagina „Portofel”, intra in cont, apoi revino aici.'); return; }
-      var members = await walletDb.from('wallet_members').select('wallet_id, created_at, wallets (id, name)').eq('user_id', user.id).order('created_at', { ascending: false });
+      var members = await walletDb.from('wallet_members').select('wallet_id, created_at, wallets (id, name, kind)').eq('user_id', user.id).order('created_at', { ascending: false });
       if (members.error) throw new Error(members.error.message);
+      // situatiile sunt pentru portofelul personal; grupurile cu prietenii au ecranul lor, in pagina „Portofel”
+      members.data = members.data.filter(function (m) { return m.wallets && m.wallets.kind !== 'group'; });
       if (!members.data.length) { say(''); showError('Contul tau nu are inca un portofel. Creeaza-l din pagina „Portofel”.'); return; }
       // acelasi portofel ca cel deschis ultima data in pagina „Portofel” (portofel.js il tine minte)
       var saved = null;

@@ -82,7 +82,22 @@
     var t = ACCOUNT_TYPES.filter(function (x) { return x[0] === type; })[0];
     return t ? t[1] : type;
   }
-  async function refresh(text) { await loadData(); show(viewMain()); if (text) message(text); }
+  // Portofelul deschis poate fi personal (conturi, solduri) sau de grup (js/grup.js, cheltuieli impartite intre prieteni).
+  function isGroup() { return !!state.wallet && state.wallet.kind === 'group'; }
+  var groupScreen = null;
+  function grp() {
+    return groupScreen || (groupScreen = B.grup.screen({
+      db: db, state: state, el: el, field: field, add: add, show: show, message: message, explain: explain, today: today,
+      parseAmount: parseAmount, uuid: uuid, nf2: nf2, refresh: refresh, reload: load, walletBar: walletBar,
+      passwordCard: passwordCard, walletKey: WALLET_KEY
+    }));
+  }
+  function render() { show(isGroup() ? grp().view() : viewMain()); }
+  async function refresh(text) {
+    if (isGroup()) await grp().load(); else await loadData();
+    render();
+    if (text) message(text);
+  }
 
   // ---------------------------------------------------------------- login
   function viewLogin(sentTo) {
@@ -155,11 +170,11 @@
             : explain(res.error), true);
         }
         state.showPassword = false;
-        show(viewMain());
+        render();
         message('Parola a fost salvata. De acum poti intra cu e-mailul si parola pe orice dispozitiv.');
       } }, field('Parola noua', p1), field('Inca o data', p2),
         el('button', { type: 'submit', class: 'primary' }, 'Salveaza parola'), ' ',
-        el('button', { type: 'button', onclick: function () { state.showPassword = false; show(viewMain()); } }, 'Renunta')));
+        el('button', { type: 'button', onclick: function () { state.showPassword = false; render(); } }, 'Renunta')));
   }
 
   // ---------------------------------------------------------------- portofel nou
@@ -175,7 +190,47 @@
         var res = await db.rpc('create_wallet', { p_name: name.value, p_display_name: me.value });
         if (res.error) return message(explain(res.error), true);
         await load();
-      } }, field('Numele portofelului', name), field('Numele tau', me), el('button', { type: 'submit', class: 'primary' }, 'Creeaza')));
+      } }, field('Numele portofelului', name), field('Numele tau', me), el('button', { type: 'submit', class: 'primary' }, 'Creeaza')),
+      el('h2', { style: 'margin-top:24px' }, 'Sau un grup cu prietenii'),
+      el('p', null, 'Pentru cheltuieli comune (iesiri in oras, o excursie): cine a platit, intre cine se imparte si cine cui datoreaza.'),
+      newGroupForm(''));
+  }
+
+  // ---------------------------------------------------------------- alegerea portofelului si grup nou
+  function newGroupForm(myName) {
+    var name = el('input', { type: 'text', required: true, maxlength: 60, placeholder: 'ex. Excursia la munte 2024' });
+    var me = el('input', { type: 'text', required: true, maxlength: 40, value: myName || null, placeholder: 'cum apari in grup' });
+    var currency = el('select', null, options(CURRENCIES.map(function (c) { return [c, c]; }), 'RON'));
+    return el('form', { class: 'form boxed', onsubmit: async function (ev) {
+      ev.preventDefault();
+      if (state.busy) return;
+      state.busy = true; message('');
+      try {
+        var res = await db.rpc('create_group', { p_name: name.value, p_display_name: me.value, p_currency: currency.value });
+        if (res.error) throw res.error;
+        try { window.localStorage.setItem(WALLET_KEY, res.data); } catch (e) { /* fara stocare locala */ }
+        state.newGroup = false;
+        await load(res.data);
+        message('Grupul „' + name.value.trim() + '” a fost creat. Adauga participantii din cardul „Participanti”.');
+      } catch (err) { message(explain(err), true); } finally { state.busy = false; }
+    } }, field('Numele grupului', name), field('Numele tau in grup', me), field('Moneda', currency),
+      el('button', { type: 'submit', class: 'primary' }, 'Creeaza grupul'));
+  }
+
+  function walletBar() {
+    var list = state.memberships || [];
+    var label = function (w) { return w.name + (w.kind === 'group' ? ' (grup)' : ''); };
+    return el('section', { class: 'card', id: 'portofele' },
+      el('div', { class: 'row' },
+        list.length > 1
+          ? el('label', { class: 'row' }, el('span', null, 'Portofel'), el('select', { 'aria-label': 'Portofelul deschis', onchange: function (ev) {
+            try { window.localStorage.setItem(WALLET_KEY, ev.target.value); } catch (e) { /* fara stocare locala */ }
+            load(ev.target.value);
+          } }, list.map(function (m) { return el('option', { value: m.wallet_id, selected: m.wallet_id === state.wallet.id }, label(m.wallets)); })))
+          : el('strong', null, label(state.wallet)),
+        el('button', { type: 'button', 'aria-expanded': state.newGroup ? 'true' : 'false', onclick: function () { state.newGroup = !state.newGroup; message(''); render(); } },
+          state.newGroup ? 'Renunta la grupul nou' : '+ Grup nou')),
+      state.newGroup ? newGroupForm(state.member ? state.member.display_name : '') : null);
   }
   // ---------------------------------------------------------------- miscare noua (cheltuiala / venit / transfer)
   // Acelasi formular serveste la adaugare si la corectarea unei miscari existente (state.editingTx).
@@ -695,13 +750,7 @@
     }
     var email = el('input', { type: 'email', required: true, autocomplete: 'off', placeholder: 'adresa@exemplu.ro' });
     var name = el('input', { type: 'text', required: true, maxlength: 40, placeholder: 'cum apare in portofel' });
-    var switcher = (state.memberships || []).length > 1
-      ? el('p', null, 'Esti membru in mai multe portofele. Portofelul deschis: ',
-          el('select', { 'aria-label': 'Portofelul deschis', onchange: function (ev) {
-            try { window.localStorage.setItem(WALLET_KEY, ev.target.value); } catch (e) { /* fara stocare locala */ }
-            load();
-          } }, state.memberships.map(function (m) { return el('option', { value: m.wallet_id, selected: m.wallet_id === state.wallet.id }, m.wallets.name); })))
-      : null;
+    var switcher = null; // alegerea portofelului este acum sus, in walletBar()
     return el('section', { class: 'card', id: 'membri' },
       el('details', { open: state.openMembers || null, ontoggle: function (ev) { state.openMembers = ev.target.open; } },
         el('summary', null, el('strong', null, 'Membri'), ' (' + state.members.length + ')'),
@@ -769,7 +818,7 @@
       status));
   }
 
-  function viewMain() { return [state.showPassword ? passwordCard() : null, entryCard(), accountsCard(), chartsCard(), listCard(), membersCard(), exportCard(), importCard()]; }
+  function viewMain() { return [walletBar(), state.showPassword ? passwordCard() : null, entryCard(), accountsCard(), chartsCard(), listCard(), membersCard(), exportCard(), importCard()]; }
 
   // ---------------------------------------------------------------- date
   async function loadData() {
@@ -820,26 +869,37 @@
     } catch (e) { return []; }
   }
 
-  async function load() {
+  // `want` = portofelul de deschis (dupa o alegere sau dupa crearea unui grup); altfel cel ales ultima data.
+  async function load(want) {
     message('');
     try {
       // Invitatiile pe adresa utilizatorului se primesc la fiecare intrare (fara efect daca nu are niciuna).
       var accepted = await db.rpc('accept_invites');
       var joined = !accepted.error && accepted.data > 0;
-      var members = await db.from('wallet_members').select('wallet_id, display_name, role, created_at, wallets (id, name)')
+      var members = await db.from('wallet_members').select('wallet_id, display_name, role, created_at, wallets (id, name, kind, base_currency)')
         .eq('user_id', state.user.id).order('created_at', { ascending: false });
       if (members.error) throw members.error;
-      if (!members.data.length) { show(viewNewWallet()); return; }
+      if (!members.data.length) { state.wallet = null; show(viewNewWallet()); return; }
       state.memberships = members.data;
       // Portofelul ales ultima data pe acest dispozitiv; altfel cel in care a intrat cel mai recent (de exemplu prin invitatie).
-      var saved = null;
-      try { saved = window.localStorage.getItem(WALLET_KEY); } catch (e) { /* fara stocare locala */ }
-      var pick = (!joined && members.data.filter(function (m) { return m.wallet_id === saved; })[0]) || members.data[0];
+      var saved = typeof want === 'string' ? want : null;
+      if (!saved) try { saved = window.localStorage.getItem(WALLET_KEY); } catch (e) { /* fara stocare locala */ }
+      var pick = ((!joined || want) && members.data.filter(function (m) { return m.wallet_id === saved; })[0]) || members.data[0];
+      var changed = !state.wallet || state.wallet.id !== pick.wallet_id;
       state.member = pick;
       state.wallet = pick.wallets;
       try { window.localStorage.setItem(WALLET_KEY, pick.wallet_id); } catch (e) { /* fara stocare locala */ }
-      await loadData();
-      show(viewMain());
+      // legatura spre situatii priveste doar portofelul personal
+      var link = document.querySelector('.top a[href^="index.html?sursa=portofel"]');
+      if (link) link.hidden = isGroup();
+      if (isGroup()) {
+        if (changed) grp().reset();
+        await grp().load();
+      } else {
+        if (changed) { state.editingTx = null; state.editingAccount = null; state.importPlan = null; state.draftTags = {}; }
+        await loadData();
+      }
+      render();
       if (joined) message('Ai fost adaugat in portofelul „' + state.wallet.name + '”.');
     } catch (err) {
       show(el('p', { class: 'muted' }, 'Datele nu au putut fi incarcate.'));
@@ -861,7 +921,7 @@
   $('btn-password').addEventListener('click', function () {
     if (!state.wallet) return;
     state.showPassword = !state.showPassword; message('');
-    show(viewMain());
+    render();
     if (state.showPassword) window.scrollTo(0, 0);
   });
 

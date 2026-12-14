@@ -20,6 +20,7 @@
   <script src="../js/bridge.js"></script>
   <script src="../js/xlsxwrite.js"></script>
   <script src="../js/export.js"></script>
+  <script src="../js/grup.js"></script>
   <script>
     (async function () {
       var log = [], failed = 0;
@@ -50,11 +51,17 @@
         var user = login.data.user;
         check('login cu contul de test', !!user);
 
-        // 2. portofel (creat la prima rulare)
-        var mine = must(await db.from('wallet_members').select('wallet_id, display_name, role, wallets (id, name)').eq('user_id', user.id), 'membri');
+        // 2. portofel (creat la prima rulare); grupurile de test ramase de la o rulare intrerupta se sterg intai
+        var leftovers = must(await db.from('wallet_members').select('wallet_id, role, wallets (id, name, kind)').eq('user_id', user.id), 'membri (0007 rulat?)');
+        for (var li = 0; li < leftovers.length; li++) {
+          var lw = leftovers[li].wallets;
+          if (lw.kind === 'group' && /^test grup /.test(lw.name) && leftovers[li].role === 'admin') must(await db.rpc('delete_group', { p_wallet: lw.id }), 'curatenie grup vechi');
+        }
+        var personal = function (rows) { return rows.filter(function (m) { return m.wallets && m.wallets.kind !== 'group'; }); };
+        var mine = personal(must(await db.from('wallet_members').select('wallet_id, display_name, role, wallets (id, name, kind)').eq('user_id', user.id), 'membri'));
         if (!mine.length) {
           must(await db.rpc('create_wallet', { p_name: 'test', p_display_name: 'Test' }), 'create_wallet');
-          mine = must(await db.from('wallet_members').select('wallet_id, display_name, role, wallets (id, name)').eq('user_id', user.id), 'membri');
+          mine = personal(must(await db.from('wallet_members').select('wallet_id, display_name, role, wallets (id, name, kind)').eq('user_id', user.id), 'membri'));
           log.push('     (portofelul de test a fost creat acum)');
         }
         check('contul de test are exact un portofel', mine.length === 1, mine.length);
@@ -62,8 +69,8 @@
         check('este administrator in portofelul lui', mine[0].role === 'admin', mine[0].role);
 
         // 3. izolare: vede doar portofelul lui, desi in baza exista si altele
-        var wallets = must(await db.from('wallets').select('id'), 'portofele');
-        check('vede un singur portofel (al lui)', wallets.length === 1 && wallets[0].id === wallet, wallets.length);
+        var wallets = must(await db.from('wallets').select('id, kind'), 'portofele');
+        check('vede un singur portofel (al lui)', wallets.length === 1 && wallets[0].id === wallet && wallets[0].kind === 'personal', wallets.length);
         var allMembers = must(await db.from('wallet_members').select('wallet_id'), 'toti membrii');
         check('nu vede membri din alte portofele', allMembers.every(function (m) { return m.wallet_id === wallet; }), allMembers.length);
         var allTx = must(await db.from('transactions').select('wallet_id'), 'toate tranzactiile');
@@ -284,6 +291,99 @@
           log.push('     (primirea invitatiei nu s-a testat: lipseste data/private/test-account-2.txt)');
         }
 
+        // 13b. portofelul de grup (0007): participanti, cheltuieli impartite, verificarea sumei, solduri, jurnal, invitatie
+        var grp = must(await db.rpc('create_group', { p_name: 'test grup ' + stamp, p_display_name: 'Test', p_currency: 'RON' }), 'create_group');
+        made.group = grp;
+        var gw = must(await db.from('wallets').select('id, kind, base_currency').eq('id', grp), 'grup');
+        check('grup: creat ca grup, in RON', gw.length === 1 && gw[0].kind === 'group' && gw[0].base_currency === 'RON', gw.length ? gw[0].kind : 'lipsa');
+        var kindChange = await db.from('wallets').update({ kind: 'personal' }).eq('id', grp);
+        check('grup: felul portofelului nu se poate schimba din aplicatie', !!kindChange.error, kindChange.error && kindChange.error.code);
+        var gp = must(await db.from('group_people').select('id, name, user_id').eq('wallet_id', grp), 'participanti');
+        check('grup: creatorul este primul participant, legat de contul lui', gp.length === 1 && gp[0].user_id === user.id, gp.length);
+        var pMe = gp[0].id;
+        var pB = must(await db.rpc('save_group_person', { p_wallet: grp, p_person: null, p_name: 'Bob', p_email: null }), 'participant Bob');
+        var pC = must(await db.rpc('save_group_person', { p_wallet: grp, p_person: null, p_name: 'Cris', p_email: null }), 'participant Cris');
+        var dupName = await db.rpc('save_group_person', { p_wallet: grp, p_person: null, p_name: ' bob ', p_email: null });
+        check('grup: doi participanti cu acelasi nume sunt refuzati', !!dupName.error, dupName.error && dupName.error.message);
+        var gsave = function (client, id, kind, amount, paid, shares, title) {
+          return client.rpc('save_group_entry', { p_wallet: grp, p_id: id, p_kind: kind, p_date: day(0), p_title: title || 'test', p_amount: amount,
+            p_paid_by: paid, p_note: null, p_shares: shares });
+        };
+        var ge1 = crypto.randomUUID();
+        must(await gsave(db, ge1, 'expense', 100, pMe, [{ person_id: pMe, amount: 33.34 }, { person_id: pB, amount: 33.33 }, { person_id: pC, amount: 33.33 }], 'cina'), 'cheltuiala grup');
+        var gBad = await gsave(db, crypto.randomUUID(), 'expense', 100, pMe, [{ person_id: pMe, amount: 50 }, { person_id: pB, amount: 40 }]);
+        check('grup: partile care nu dau totalul sunt refuzate', !!gBad.error, gBad.error && gBad.error.message);
+        var gNone = await gsave(db, crypto.randomUUID(), 'expense', 100, pMe, []);
+        check('grup: cheltuiala fara parti este refuzata', !!gNone.error, gNone.error && gNone.error.message);
+        var gSelf = await gsave(db, crypto.randomUUID(), 'transfer', 10, pB, [{ person_id: pB, amount: 10 }]);
+        check('grup: rambursarea catre sine este refuzata', !!gSelf.error, gSelf.error && gSelf.error.message);
+        var gDirect = await db.from('group_entries').insert({ wallet_id: grp, title: 'pe ocolite', amount: 1, paid_by: pMe });
+        check('grup: scrierea directa a unei cheltuieli este refuzata', !!gDirect.error, gDirect.error && gDirect.error.code);
+        await db.from('group_shares').update({ amount: 99 }).eq('entry_id', ge1);
+        var gAfter = must(await db.from('group_shares').select('amount').eq('entry_id', ge1), 'parti');
+        check('grup: partile nu se pot schimba direct', gAfter.length === 3 && gAfter.every(function (s) { return Number(s.amount) < 34; }), gAfter.map(function (s) { return s.amount; }).join(','));
+        must(await gsave(db, ge1, 'expense', 100, pMe, [{ person_id: pMe, amount: 45 }, { person_id: pB, amount: 10, fixed: true }, { person_id: pC, amount: 45 }], 'cina'), 'corectura grup');
+        var gShares = must(await db.from('group_shares').select('person_id, amount, fixed').eq('entry_id', ge1), 'parti dupa corectura');
+        check('grup: corectura cu o parte fixata (Bob 10, restul 45 + 45)', gShares.length === 3 && gShares.some(function (s) { return s.person_id === pB && Number(s.amount) === 10 && s.fixed; }), JSON.stringify(gShares));
+        must(await gsave(db, crypto.randomUUID(), 'transfer', 45, pC, [{ person_id: pMe, amount: 45 }], 'Rambursare'), 'rambursare');
+        async function groupBalances(client) {
+          var ppl = must(await client.from('group_people').select('id, user_id').eq('wallet_id', grp), 'participanti');
+          var ent = must(await client.from('group_entries').select('id, kind, amount, paid_by, group_shares (person_id, amount)').eq('wallet_id', grp).is('deleted_at', null), 'cheltuieli grup');
+          return B.grup.balances(ppl, ent);
+        }
+        var gBal = await groupBalances(db);
+        check('grup: solduri din baza (eu +10, Bob -10, Cris 0 dupa rambursare)', gBal[pMe].balance === 1000 && gBal[pB].balance === -1000 && gBal[pC].balance === 0,
+          [gBal[pMe].balance, gBal[pB].balance, gBal[pC].balance].join(' / '));
+        var gAudit = must(await db.from('audit_log').select('action, table_name, user_id').eq('row_id', ge1).order('id'), 'jurnal grup');
+        check('grup: jurnal pentru cheltuiala: o inserare si o singura modificare la corectura', gAudit.map(function (a) { return a.action; }).join(',') === 'insert,update', gAudit.map(function (a) { return a.action; }).join(','));
+        var gShareAudit = must(await db.from('audit_log').select('action').eq('wallet_id', grp).eq('table_name', 'group_shares'), 'jurnal parti');
+        check('grup: jurnal pentru parti: 3 inserari + 3 modificari (+1 la rambursare)', gShareAudit.length === 7, gShareAudit.length);
+        must(await db.rpc('delete_group_entry', { p_id: ge1 }), 'stergere grup');
+        var gDel = must(await db.from('group_entries').select('deleted_at').eq('id', ge1), 'cheltuiala stearsa');
+        check('grup: stergerea este logica (cheltuiala ramane, cu data stergerii)', gDel.length === 1 && !!gDel[0].deleted_at);
+        var gBal2 = await groupBalances(db);
+        check('grup: dupa stergere soldurile nu o mai cuprind (eu -45, Cris +45)', gBal2[pMe].balance === -4500 && gBal2[pC].balance === 4500,
+          [gBal2[pMe].balance, gBal2[pB].balance, gBal2[pC].balance].join(' / '));
+        var gUsed = await db.rpc('remove_group_person', { p_person: pC });
+        check('grup: un participant care apare in cheltuieli nu se poate sterge', !!gUsed.error, gUsed.error && gUsed.error.message);
+        var pD = must(await db.rpc('save_group_person', { p_wallet: grp, p_person: null, p_name: 'Dana', p_email: null }), 'participant Dana');
+        must(await db.rpc('remove_group_person', { p_person: pD }), 'stergere Dana');
+        check('grup: un participant nefolosit se poate sterge', must(await db.from('group_people').select('id').eq('id', pD), 'Dana').length === 0);
+
+        if (params.get('email2')) {
+          var gu = (await db2.auth.getUser()).data.user;
+          if (!gu) { var lg = await db2.auth.signInWithPassword({ email: params.get('email2'), password: params.get('password2') }); if (lg.error) throw new Error('login cont 2: ' + lg.error.message); gu = lg.data.user; }
+          check('grup: contul 2 nu vede grupul inainte de invitatie', must(await db2.from('group_entries').select('id').eq('wallet_id', grp), 'grup 2').length === 0);
+          var gStranger = await gsave(db2, crypto.randomUUID(), 'expense', 5, pB, [{ person_id: pB, amount: 5 }]);
+          check('grup: cine nu e membru nu poate scrie', !!gStranger.error, gStranger.error && gStranger.error.message);
+          must(await db.rpc('save_group_person', { p_wallet: grp, p_person: pB, p_name: 'Bob', p_email: gu.email.toUpperCase() }), 'invitatie Bob');
+          check('grup: contul 2 primeste invitatia', must(await db2.rpc('accept_invites'), 'accept grup') >= 1);
+          var bob = must(await db.from('group_people').select('user_id').eq('id', pB), 'Bob');
+          check('grup: participantul Bob s-a legat de contul 2', bob.length === 1 && bob[0].user_id === gu.id);
+          var ge2 = crypto.randomUUID();
+          must(await gsave(db, ge2, 'expense', 60, pMe, [{ person_id: pMe, amount: 30 }, { person_id: pB, amount: 30 }], 'taxi'), 'cheltuiala taxi');
+          must(await gsave(db2, ge2, 'expense', 80, pMe, [{ person_id: pMe, amount: 40 }, { person_id: pB, amount: 40 }], 'taxi'), 'corectura de contul 2');
+          var g2row = must(await db.from('group_entries').select('amount, created_by, updated_by').eq('id', ge2), 'taxi');
+          check('grup: un membru obisnuit corecteaza cheltuiala altuia; se vede cine a modificat',
+            g2row.length === 1 && Number(g2row[0].amount) === 80 && g2row[0].created_by === user.id && g2row[0].updated_by === gu.id);
+          var g2audit = must(await db.from('audit_log').select('user_id').eq('row_id', ge2).eq('action', 'update'), 'jurnal taxi');
+          check('grup: jurnalul arata contul 2 ca autor al corecturii', g2audit.length === 1 && g2audit[0].user_id === gu.id, g2audit.length);
+          var g2person = await db2.rpc('save_group_person', { p_wallet: grp, p_person: null, p_name: 'Intrus', p_email: null });
+          check('grup: un membru obisnuit nu poate adauga participanti', !!g2person.error, g2person.error && g2person.error.message);
+          var g2del = await db2.rpc('delete_group', { p_wallet: grp });
+          check('grup: un membru obisnuit nu poate sterge grupul', !!g2del.error, g2del.error && g2del.error.message);
+          must(await db.rpc('remove_member', { p_wallet: grp, p_user: gu.id }), 'scoatere din grup');
+          var bob2 = must(await db.from('group_people').select('user_id').eq('id', pB), 'Bob dupa scoatere');
+          check('grup: dupa scoatere, Bob ramane participant, fara cont legat; contul 2 nu mai vede grupul',
+            bob2.length === 1 && bob2[0].user_id === null && must(await db2.from('group_entries').select('id').eq('wallet_id', grp), 'grup 2').length === 0);
+        } else {
+          log.push('     (invitatia in grup nu s-a testat: lipseste data/private/test-account-2.txt)');
+        }
+        must(await db.rpc('delete_group', { p_wallet: grp }), 'stergere grup');
+        made.group = null;
+        check('grup: stergerea grupului scoate tot ce contine', must(await db.from('group_people').select('id').eq('wallet_id', grp), 'dupa stergere').length === 0 &&
+          must(await db.from('wallets').select('id').eq('id', grp), 'portofel sters').length === 0);
+
         // 14. exportul in xlsx: tot portofelul, citit in pagini, ajunge in fisier si se citeste inapoi
         var exp = await B.exporter.collect(db, wallet, null, 100); // pagini mici, ca citirea in pagini sa fie folosita
         var txAll = await db.from('transactions').select('id', { count: 'exact', head: true }).eq('wallet_id', wallet);
@@ -309,6 +409,7 @@
         if (made.tags.length) must(await db.from('tags').delete().in('id', made.tags), 'curatenie etichete');
         if (made.accounts.length) must(await db.from('accounts').delete().in('id', made.accounts), 'curatenie conturi');
         if (guestUser) must(await db.rpc('remove_member', { p_wallet: wallet, p_user: guestUser.id }), 'curatenie membru 2');
+        if (made.group) must(await db.rpc('delete_group', { p_wallet: made.group }), 'curatenie grup');
         log.push('     curatenie: sterse ' + made.tx.length + ' cheltuieli, ' + made.tags.length + ' etichete, ' + made.accounts.length + ' conturi de test');
       } catch (err) {
         failed++; log.push('CURATENIE ESUATA: ' + err.message);

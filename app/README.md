@@ -51,6 +51,7 @@ Daca ceva nu este recunoscut, tabul „Verificari” spune ce lipseste.
 | `js/footer.js` | subsolul paginii: commitul publicat si, pe site, anuntul cand s-a publicat altul („Reincarca pagina”) |
 | `js/import.js` | importul foii in portofel: planul de miscari si de constatari lunare (solduri, curs, avere), scrierea in transe, stergerea in bloc |
 | `js/charts.js` | graficele (SVG, fara biblioteci), folosite si de portofel; culorile sunt variabilele `--s1..--s8` din `css/app.css` |
+| `js/grup.js` | portofelul de grup (cheltuieli impartite cu prietenii): impartirea, soldurile, rambursarile propuse, filtrul „doar ale mele”, sortarea si ecranul lui |
 | `js/ui.js` | interfata |
 | `dev/selftest.html` | autotest |
 
@@ -68,3 +69,9 @@ cheltuieli, venituri si transferuri intre conturi (cu etichete), corectare si st
 conturi cu sold de pornire si sold curent calculat („ce bani am si unde”).
 Schema si regulile de acces: `supabase/migrations/`. Conectarea: `js/config.js`; biblioteca: `vendor/supabase.js`
 (@supabase/supabase-js 2.120.0, copiata local).
+
+Un portofel poate fi si **de grup** (`supabase/migrations/0007_grup.sql`, `js/grup.js`): participanti (cu sau fara cont in
+aplicatie), cheltuieli platite de unul si impartite egal intre cei bifati (orice parte se poate fixa, restul se imparte
+egal), rambursari, soldul fiecaruia, rambursari propuse, filtrul „doar ale mele” si sortarea listei. Orice membru
+scrie orice cheltuiala; jurnalul tine toate operatiile. Previzualizare: `dev/portofel-preview.html?grup`
+(`&corectez`, `&rambursare`, `&mele`, `&participanti`, `&tastez`, `&latime&ingust`).

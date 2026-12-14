@@ -39,6 +39,33 @@
           { id: 'x2', kind: 'expense', to_account_id: null, to_amount: null, date: '2026-12-07', amount: 95, tip: 5, merchant: 'livrare', note: 'cina', account_id: 'a1', category_id: 'c1', transaction_tags: [] },
           { id: 'x3', kind: 'expense', to_account_id: null, to_amount: null, date: '2026-12-05', amount: 145, tip: 0, merchant: 'farmacie', note: null, account_id: 'a2', category_id: 'c2', transaction_tags: [{ tag_id: 't1' }] }]
       };
+      // ?grup: un grup de prieteni (js/grup.js) in locul portofelului personal
+      if (/[?&]grup/.test(location.search)) {
+        var G = 'g-1', P = ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7'];
+        var sh = function (pairs) { return pairs.map(function (x) { return { person_id: x[0], amount: x[1], fixed: !!x[2] }; }); };
+        try { localStorage.setItem('buget-portofel', G); } catch (e) { /* fara stocare */ }
+        data = {
+          wallet_members: [
+            { wallet_id: G, user_id: U1, display_name: 'Ana', role: 'admin', wallets: { id: G, name: 'Excursia la munte 2024', kind: 'group', base_currency: 'RON' } },
+            { wallet_id: W, user_id: U1, display_name: 'Ana', role: 'admin', wallets: { id: W, name: 'Familia', kind: 'personal', base_currency: 'RON' } },
+            { wallet_id: G, user_id: U2, display_name: 'Dan', role: 'member', wallets: { id: G, name: 'Excursia la munte 2024', kind: 'group', base_currency: 'RON' } }],
+          group_people: [
+            { id: 'p1', name: 'Ana', user_id: U1 }, { id: 'p2', name: 'Dan', user_id: U2 }, { id: 'p3', name: 'Ioana', user_id: null },
+            { id: 'p4', name: 'Mihai', user_id: null }, { id: 'p5', name: 'Radu', user_id: null }, { id: 'p6', name: 'Sorina', user_id: null }, { id: 'p7', name: 'Vlad', user_id: null }],
+          wallet_invites: [{ id: 'i1', email: 'ioana@exemplu.ro', person_id: 'p3' }],
+          group_entries: [
+            { id: 'e1', kind: 'expense', date: '2026-12-12', title: 'Cazare cabana', amount: 1400, paid_by: 'p1', note: '2 nopti', created_by: U1, created_at: '2026-12-12T10:00:00Z', updated_by: null,
+              group_shares: sh(P.map(function (p) { return [p, 200]; })) },
+            { id: 'e2', kind: 'expense', date: '2026-12-12', title: 'Cina la cabana', amount: 486.5, paid_by: 'p2', note: null, created_by: U2, created_at: '2026-12-12T21:00:00Z', updated_by: U1,
+              group_shares: sh([['p1', 81.09], ['p2', 81.09], ['p3', 40, true], ['p4', 81.08], ['p5', 81.08], ['p6', 81.08], ['p7', 41.08, true]]) },
+            { id: 'e3', kind: 'expense', date: '2026-12-13', title: 'Benzina', amount: 320, paid_by: 'p4', note: 'masina lui Mihai', created_by: U1, created_at: '2026-12-13T09:00:00Z', updated_by: null,
+              group_shares: sh([['p1', 80], ['p2', 80], ['p4', 80], ['p5', 80]]) },
+            { id: 'e4', kind: 'expense', date: '2026-12-13', title: 'Skipass', amount: 900, paid_by: 'p5', note: null, created_by: U2, created_at: '2026-12-13T10:00:00Z', updated_by: null,
+              group_shares: sh([['p3', 300], ['p5', 300], ['p6', 300]]) },
+            { id: 'e5', kind: 'transfer', date: '2026-12-14', title: 'Rambursare', amount: 150, paid_by: 'p7', note: null, created_by: U1, created_at: '2026-12-14T08:00:00Z', updated_by: null,
+              group_shares: sh([['p1', 150]]) }]
+        };
+      }
       function query(table) {
         var q = { then: function (ok) { return Promise.resolve({ data: data[table] || [], error: null }).then(ok); } };
         ['select', 'eq', 'gte', 'is', 'in', 'not', 'order', 'limit', 'insert', 'update', 'delete', 'single'].forEach(function (m) { q[m] = function () { return q; }; });
@@ -66,7 +93,49 @@
   <script src="../js/export.js"></script>
   <script src="../js/demo.js"></script>
   <script src="../js/charts.js"></script>
+  <script src="../js/grup.js"></script>
   <script src="../js/portofel.js"></script>
+  <script>
+    // ?grup&corectez: cheltuiala cu parti scrise de mana deschisa in formular; ?grup&rambursare: formularul de rambursare;
+    // ?grup&mele: lista filtrata pe „doar ale mele”, sortata dupa partea mea; ?grup&nou: formularul de grup nou;
+    // ?grup&participanti: cardul de participanti deschis
+    (function () {
+      var q = new URLSearchParams(location.search);
+      if (!q.has('grup')) return;
+      var only = function (id) { document.querySelectorAll('section.card').forEach(function (c) { if (c.id !== id && c.id !== 'portofele') c.hidden = true; }); };
+      setTimeout(function () {
+        if (q.has('corectez')) { document.querySelector('#lista button[aria-label^="Corecteaza: Cina"]').click(); only('cheltuiala'); }
+        if (q.has('rambursare')) { document.querySelectorAll('#cheltuiala .tabs button')[1].click(); only('cheltuiala'); }
+        if (q.has('mele')) {
+          var f = document.querySelector('#lista .filters select'); f.selectedIndex = 1; f.dispatchEvent(new Event('change'));
+          var s = document.querySelectorAll('#lista .filters select')[1]; s.value = 'share-desc'; s.dispatchEvent(new Event('change'));
+          document.getElementById('lista').scrollIntoView();
+        }
+        if (q.has('nou')) { document.querySelector('#portofele button').click(); }
+        if (q.has('participanti')) { document.querySelector('#participanti summary').click(); only('participanti'); }
+        if (q.has('solduri')) { only('solduri'); }
+        // ?tastez: scrie 100 la suma si 10 la Dan, debifeaza Vlad, apoi noteaza ce au ajuns sa arate campurile
+        if (q.has('tastez')) {
+          var form = document.querySelector('#cheltuiala form'), amount = form.querySelectorAll('input[type="text"]')[1];
+          var type = function (inp, v) { inp.focus(); inp.value = v; inp.dispatchEvent(new Event('input')); inp.blur(); };
+          type(amount, '100');
+          var rows = form.querySelectorAll('.share-row');
+          type(rows[1].querySelector('input[type="text"]'), '10');
+          var vlad = rows[6].querySelector('input[type="checkbox"]'); vlad.checked = false; vlad.dispatchEvent(new Event('change'));
+          var seen = [].map.call(rows, function (r) { var i = r.querySelector('input[type="text"]'); return r.querySelector('.name').textContent + '=' + i.value + (i.classList.contains('auto') ? '~' : ''); });
+          document.body.setAttribute('data-tastez', seen.join(' ') + ' | ' + form.querySelector('[role="status"]').textContent);
+        }
+        // ?latime: scrie latimea ferestrei si a paginii (verifica daca ceva iese din ecran pe telefon)
+        if (q.has('ingust')) document.documentElement.style.width = '375px';
+        if (q.has('latime')) {
+          var innerWidth = q.has('ingust') ? 375 : window.innerWidth;
+          var wide = [], w0 = innerWidth;
+          document.querySelectorAll('#view *').forEach(function (n) { var r = n.getBoundingClientRect(); if (r.right > innerWidth + 1 && !n.closest('.scroll')) wide.push(n.tagName + '.' + n.className + ':' + Math.round(r.right)); });
+          document.body.setAttribute('data-w', w0 + '/' + document.documentElement.scrollWidth + ' ' + wide.slice(0, 8).join(' '));
+        }
+      }, 400);
+    })();
+  </script>
   <script>
     if (new URLSearchParams(location.search).has('edit')) {
       setTimeout(function () { var b = document.querySelector('#conturi tbody button'); if (b) b.click(); }, 300);

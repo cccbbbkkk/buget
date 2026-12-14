@@ -20,6 +20,7 @@
   <script src="../js/bridge.js"></script>
   <script src="../js/xlsxwrite.js"></script>
   <script src="../js/export.js"></script>
+  <script src="../js/grup.js"></script>
   <script src="../js/ui.js"></script>
   <script>
     (async function () {
@@ -219,6 +220,49 @@
         [].concat(B.app.views.grafice(d)).forEach(function (n) { box.appendChild(n); });
         if (p.has('open')) box.querySelectorAll('details').forEach(function (x) { x.open = true; });
       }
+      // Portofelul de grup (js/grup.js): impartirea, soldurile, rambursarile propuse, filtrul si sortarea.
+      function groupCheck() {
+        var Gr = B.grup, ids = ['a', 'b', 'c'], j = function (o) { return JSON.stringify(o); };
+        var r = Gr.split(10000, ids, {});
+        check('grup: 100 / 3 = 33,34 + 33,33 + 33,33 (banul ramas merge la primul)', j(r.shares) === j({ a: 3334, b: 3333, c: 3333 }) && !r.problem, j(r));
+        r = Gr.split(10000, ids, { b: 1000 });
+        check('grup: o parte fixata (10), restul egal intre ceilalti doi', j(r.shares) === j({ b: 1000, a: 4500, c: 4500 }) && !r.problem, j(r));
+        r = Gr.split(10001, ['a', 'b', 'c', 'd'], { a: 2000, d: 3000 });
+        check('grup: doua parti fixate, restul (50,01) egal intre ceilalti doi', r.shares.b === 2501 && r.shares.c === 2500 && !r.problem, j(r));
+        r = Gr.split(10000, ids, { a: 8000, b: 3000 });
+        check('grup: partile fixate peste total sunt semnalate', r.problem === 'over' && r.diff === 1000, j(r));
+        r = Gr.split(10000, ['a', 'b'], { a: 5000, b: 4000 });
+        check('grup: toate fixate, dar sub total, sunt semnalate', r.problem === 'mismatch' && r.diff === -1000, j(r));
+        r = Gr.split(10000, ['a', 'b'], { a: 5000, b: 5000 });
+        check('grup: toate fixate si egale cu totalul sunt acceptate', !r.problem, j(r));
+        check('grup: fara participanti bifati', Gr.split(100, [], {}).problem === 'none');
+        var total = 0, x = Gr.split(48650, ['a', 'b', 'c', 'd', 'e', 'f', 'g'], { c: 4000, g: 4108 });
+        Object.keys(x.shares).forEach(function (k) { total += x.shares[k]; });
+        check('grup: suma partilor este mereu egala cu totalul', total === 48650 && !x.problem, total);
+
+        var people = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
+        var sh = function (pairs) { return pairs.map(function (p) { return { person_id: p[0], amount: p[1] }; }); };
+        var entries = [
+          { kind: 'expense', amount: 90, paid_by: 'a', group_shares: sh([['a', 30], ['b', 30], ['c', 30]]), date: '2026-12-01', title: 'cina' },
+          { kind: 'expense', amount: 60, paid_by: 'b', group_shares: sh([['b', 30], ['c', 30]]), date: '2026-12-02', title: 'taxi' },
+          { kind: 'expense', amount: 40, paid_by: 'c', group_shares: sh([['c', 40]]), date: '2026-12-03', title: 'suvenir' },
+          { kind: 'transfer', amount: 10, paid_by: 'c', group_shares: sh([['a', 10]]), date: '2026-12-04', title: 'Rambursare' },
+          { kind: 'expense', amount: 999, paid_by: 'a', group_shares: sh([['b', 999]]), date: '2026-12-05', title: 'sters', deleted_at: '2026-12-06' }];
+        var bal = Gr.balances(people, entries);
+        check('grup: solduri (a +50, b 0, c -50), rambursarea si stergerea luate in seama',
+          bal.a.balance === 5000 && bal.b.balance === 0 && bal.c.balance === -5000 && bal.a.paid === 9000 && bal.a.received === 1000 && bal.c.sent === 1000, j(bal));
+        var plan = Gr.settle(bal, ['a', 'b', 'c']);
+        check('grup: rambursare propusa c -> a 50', plan.length === 1 && plan[0].from === 'c' && plan[0].to === 'a' && plan[0].amount === 5000, j(plan));
+        var many = { a: { balance: 6000 }, b: { balance: -2500 }, c: { balance: -2500 }, d: { balance: 3000 }, e: { balance: -4000 } };
+        var pm = Gr.settle(many, ['a', 'b', 'c', 'd', 'e']), after = {};
+        pm.forEach(function (t) { after[t.from] = (after[t.from] || 0) + t.amount; after[t.to] = (after[t.to] || 0) - t.amount; });
+        check('grup: dupa rambursarile propuse toti sunt la zi', Object.keys(many).every(function (k) { return many[k].balance + (after[k] || 0) === 0; }) && pm.length <= 4, j(pm));
+        check('grup: „doar ale mele” = platite de mine sau la care particip', entries.filter(function (e) { return Gr.involves(e, 'a'); }).map(function (e) { return e.title; }).join() === 'cina,Rambursare,sters');
+        var sorted = Gr.sortEntries(entries.slice(0, 4), 'share-desc', {}, 'c').map(function (e) { return e.title; }).join();
+        check('grup: sortarea dupa partea mea (rambursarea nu e parte din cost)', sorted === 'suvenir,taxi,cina,Rambursare', sorted);
+        check('grup: cautarea ignora diacriticele', Gr.plain('Cină la Cabană') === 'cina la cabana');
+      }
+
       try {
         // 1. formule
         var F = B.formula;
@@ -251,6 +295,7 @@
         var G = B.importer.accountGroup, groups = ['ion 11', 'ion 3', 'cash 22-8', 'lichid depo ron5.17', 'depo ron 16', 'retur magazin 21 x 6', 'Retururi', 'cc eur +320', 'bonuri ana'].map(G);
         check('import: randurile de venit se unesc pe nume, fara zile si sume', groups.join('|') === 'ion|ion|cash|lichid depo ron|depo ron|retururi|retururi|cc eur|bonuri ana', groups.join('|'));
         await exportCheck();
+        groupCheck();
         bridgeCheck('demo', demo, importCheck('demo', demo));
         showCharts(demo);
         log.push('demo: ' + JSON.stringify(s));

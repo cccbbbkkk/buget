@@ -272,11 +272,35 @@ Din validarea modelului v0.1 pe dump (2026-11-20, detalii in `analiza-chelt.md`,
   filtrul „doar ale mele”, **sortarea** listei si **graficele**. Propunerea de pornire: grupul in tabele proprii
   (participanti, cheltuieli, parti), reluand `wallets`, membrii, invitatiile (0006), `is_wallet_member` si jurnalul;
   impartire egala intre cei bifati, solduri pe persoana, rambursari propuse, rambursarea ca transfer intre persoane.
+- **2026-12-14 (portofel de grup, impartirea)**: o cheltuiala se imparte implicit **egal** intre participantii bifati;
+  partea oricui se poate **edita**, iar restul (suma totala - partile editate) se imparte egal intre ceilalti bifati,
+  ca in Tricount (doi editati -> ce ramane dupa ei se imparte egal la restul). La salvare se verifica **suma partilor =
+  suma totala**. Conturile prietenilor: deocamdata modelul curent (E1).
+- **2026-12-14 (portofel de grup, E2 si E3 acceptate)**: (E2) **pozele bonurilor** in Supabase Storage (gratuit: 1 GB
+  in total, cel mult 50 MB pe fisier, 5 GB descarcari pe luna): poza se micsoreaza in browser inainte de trimitere
+  (latura mare ~1600 px, JPEG, ~200-400 KB); spatiu de fisiere privat, cale `<portofel>/<cheltuiala>/...`, aceeasi
+  regula de acces (doar membrii portofelului); mai multe poze pe cheltuiala; stergerea cheltuielii e logica si
+  pastreaza pozele. Banii ramasi la impartirea egala (100 / 3 = 33,33 x 3 = 99,99) merg la primii din lista
+  participantilor. (E3) **o singura moneda pe portofelul de grup**, aleasa la creare (RON implicit), fara conversii
+  in prima versiune. Utilizatorul a cerut implementarea.
+- **2026-12-14 (portofel de grup, pasul 1 scris)**: `supabase/migrations/0007_grup.sql` (de rulat de utilizator) +
+  `app/js/grup.js` + integrarea in `portofel.js`: bara „Portofel” sus (alegerea portofelului, „+ Grup nou”), grupul cu
+  situatia mea, cheltuiala noua / corectura cu parti (egal, fixate, restul egal), rambursare, lista cu filtrul „doar ale
+  mele” / „unde apare X”, sortare si cautare, „cine cui datoreaza” cu rambursari propuse („Marcheaza ca platit”),
+  participanti, stergerea grupului. Ales implicit de asistent (de confirmat): participantii ii adauga / invita /
+  redenumeste doar administratorul; un participant fara cont ramane doar nume; stergerea definitiva a grupului doar de
+  administrator, cu numele scris de mana; pagina de situatii (`index.html?sursa=portofel`) arata doar portofelul
+  personal. Urmeaza: pasul 2 pozele bonurilor (E2), pasul 3 grafice si export pentru grup.
+  Rulate de utilizator: 0007 si `0008_grup_stergere.sql` (corectura: stergerea grupului oprea pe cheia straina
+  parti -> participanti, pentru ca cascada ajungea la participanti inainte de parti; acum se goleste explicit, in
+  ordine). Verificat: `tools/selftest.sh` (si pe fisierul real; 14 verificari noi de calcul pentru grup), `tools/e2e.sh`
+  99/99 pe baza reala, de doua ori la rand (sume refuzate, scrieri directe blocate, corectura cu parte fixata, solduri,
+  jurnal, invitatie cu al doilea cont care corecteaza cheltuiala altuia, scoatere, stergerea grupului), capturi pe
+  `app/dev/portofel-preview.html?grup`. Neverificat: formularele apasate de mana in pagina reala.
 
 ## E. Portofel de grup (in discutie)
-- **E1 Conturile prietenilor.** Variante: (a) administratorul le creeaza ca pana acum in Supabase (Add user, Auto
-  Confirm); (b) **din aplicatie**: administratorul scrie adresa si numele, o functie pe server (Supabase Edge Function,
-  cu cheia secreta tinuta doar acolo) creeaza contul cu parola temporara, pe care administratorul o trimite pe WhatsApp;
-  aceeasi functie poate reseta parola; (c) inscriere libera din pagina + link de invitatie in grup, cu confirmarea
-  adresei oprita in Supabase. Constrangere: fara SMTP propriu, Supabase trimite e-mailuri doar adreselor din echipa
-  proiectului, deci linkul pe e-mail nu ajunge la prieteni. **Propun (b).**
+- **E1 Conturile prietenilor (amanat).** Variante: (a) administratorul le creeaza in Supabase (Add user, Auto Confirm);
+  (b) din aplicatie, printr-o functie pe server (Supabase Edge Function) care creeaza contul cu parola temporara si
+  poate reseta parola; (c) inscriere libera + link de invitatie, cu confirmarea adresei oprita. Fara SMTP propriu,
+  Supabase trimite e-mailuri doar adreselor din echipa proiectului. **2026-12-14, utilizatorul: ramane modelul curent
+  (a)**; creeaza el 6-10 conturi la publicare; autentificarea se reia mai tarziu.
