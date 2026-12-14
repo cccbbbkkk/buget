@@ -261,3 +261,22 @@ Din validarea modelului v0.1 pe dump (2026-11-20, detalii in `analiza-chelt.md`,
   Verificat: autotest (fisierul se citeste inapoi), test cap-coada pe baza reala, pachetul validat cu .NET, deschis in
   OpenOffice Calc 4 (prin UNO): toate foile, datele ca date, sumele ca numere, si un fisier de 8000 de miscari.
   Confirmat de utilizator (2026-12-14): fisierul se deschide bine si in Microsoft Excel.
+- **2026-12-14 (portofel de grup, primele decizii)**: cerut de utilizator: un al doilea tip de portofel, pentru
+  cheltuieli comune cu prietenii (iesiri in oras, excursii; 7-8 persoane), dupa modelul Tricount, fara extra (plati cu
+  card etc.). Constatat: in Tricount, filtrul „doar cheltuielile mele” („Personal mode” -> „Show my expenses only”) a
+  fost scos odata cu renuntarea la Premium (versiunea 8), impreuna cu sortarea, exportul CSV/PDF si impartirea pe sume
+  diferite (FAQ help.tricount.com). Decis: (1) **prietenii intra si ei in aplicatie**, fiecare cu contul lui; (2)
+  **transparenta totala**: orice membru adauga, corecteaza si sterge orice cheltuiala a grupului, cu **jurnal pe toate
+  operatiile** (cine / cand / valori vechi si noi); (3) portofelul are un **nume liber** („Excursia la munte 2024”) si
+  se pot crea **oricate** portofele de grup; (4) participantii se invita **separat pe fiecare portofel**; (5) utile:
+  filtrul „doar ale mele”, **sortarea** listei si **graficele**. Propunerea de pornire: grupul in tabele proprii
+  (participanti, cheltuieli, parti), reluand `wallets`, membrii, invitatiile (0006), `is_wallet_member` si jurnalul;
+  impartire egala intre cei bifati, solduri pe persoana, rambursari propuse, rambursarea ca transfer intre persoane.
+
+## E. Portofel de grup (in discutie)
+- **E1 Conturile prietenilor.** Variante: (a) administratorul le creeaza ca pana acum in Supabase (Add user, Auto
+  Confirm); (b) **din aplicatie**: administratorul scrie adresa si numele, o functie pe server (Supabase Edge Function,
+  cu cheia secreta tinuta doar acolo) creeaza contul cu parola temporara, pe care administratorul o trimite pe WhatsApp;
+  aceeasi functie poate reseta parola; (c) inscriere libera din pagina + link de invitatie in grup, cu confirmarea
+  adresei oprita in Supabase. Constrangere: fara SMTP propriu, Supabase trimite e-mailuri doar adreselor din echipa
+  proiectului, deci linkul pe e-mail nu ajunge la prieteni. **Propun (b).**

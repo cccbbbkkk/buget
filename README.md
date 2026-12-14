@@ -21,7 +21,7 @@ Analiza xlsx-ului (`docs/analiza-chelt.md`), cerintele (`docs/cerinte.md`) si mo
 | `docs/analiza-chelt.md` | analiza xlsx-ului sursa: structura, conventii, legenda codurilor, raspunsuri |
 | `docs/model-domeniu.md` | modelul de domeniu v0.1 (entitati, campuri, maparea xlsx -> model) |
 | `docs/intrebari-deschise.md` | ce mai e de decis, fiecare cu propunerea implicita |
-| `docs/ses/` | jurnalele de sesiune (`sesiune-buget-<yymmddHHMM>.md`) si `xInputExample.md` (prompt de reluare) |
+| `D:\work\ses\buget\` | in afara repo-ului, nepublicate: jurnalele de sesiune (`sesiune-<yymmddHHMM>.md`) si `prompturi.md` |
 | `data/private/` | date personale: xlsx-ul si dump-urile lui. **Ignorat de git, nu se comite niciodata.** |
 | `tools/xlsx-dump/` | parser PowerShell pentru xlsx (fara Excel / Python / node) + interogari awk |
 
