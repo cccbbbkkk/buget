@@ -73,5 +73,6 @@ Schema si regulile de acces: `supabase/migrations/`. Conectarea: `js/config.js`;
 Un portofel poate fi si **de grup** (`supabase/migrations/0007_grup.sql`, `js/grup.js`): participanti (cu sau fara cont in
 aplicatie), cheltuieli platite de unul si impartite egal intre cei bifati (orice parte se poate fixa, restul se imparte
 egal), rambursari, soldul fiecaruia, rambursari propuse, filtrul „doar ale mele” si sortarea listei. Orice membru
-scrie orice cheltuiala; jurnalul tine toate operatiile. Previzualizare: `dev/portofel-preview.html?grup`
-(`&corectez`, `&rambursare`, `&mele`, `&participanti`, `&tastez`, `&latime&ingust`).
+scrie orice cheltuiala; jurnalul tine toate operatiile. Pozele bonurilor (0009) stau in spatiul privat `receipts`, micsorate in
+browser; graficele grupului: a platit / partea fiecaruia, pe zile (sau luni) dupa cine a platit, cele mai mari cheltuieli. Previzualizare: `dev/portofel-preview.html?grup`
+(`&corectez`, `&rambursare`, `&mele`, `&participanti`, `&tastez`, `&poze`, `&grafice`, `&latime&ingust`).

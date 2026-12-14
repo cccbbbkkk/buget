@@ -55,7 +55,10 @@
         var leftovers = must(await db.from('wallet_members').select('wallet_id, role, wallets (id, name, kind)').eq('user_id', user.id), 'membri (0007 rulat?)');
         for (var li = 0; li < leftovers.length; li++) {
           var lw = leftovers[li].wallets;
-          if (lw.kind === 'group' && /^test grup /.test(lw.name) && leftovers[li].role === 'admin') must(await db.rpc('delete_group', { p_wallet: lw.id }), 'curatenie grup vechi');
+          if (lw.kind === 'group' && /^test grup /.test(lw.name) && leftovers[li].role === 'admin') {
+            await B.grup.removeGroupFiles(db, lw.id);
+            must(await db.rpc('delete_group', { p_wallet: lw.id }), 'curatenie grup vechi');
+          }
         }
         var personal = function (rows) { return rows.filter(function (m) { return m.wallets && m.wallets.kind !== 'group'; }); };
         var mine = personal(must(await db.from('wallet_members').select('wallet_id, display_name, role, wallets (id, name, kind)').eq('user_id', user.id), 'membri'));
@@ -326,6 +329,33 @@
         var gShares = must(await db.from('group_shares').select('person_id, amount, fixed').eq('entry_id', ge1), 'parti dupa corectura');
         check('grup: corectura cu o parte fixata (Bob 10, restul 45 + 45)', gShares.length === 3 && gShares.some(function (s) { return s.person_id === pB && Number(s.amount) === 10 && s.fixed; }), JSON.stringify(gShares));
         must(await gsave(db, crypto.randomUUID(), 'transfer', 45, pC, [{ person_id: pMe, amount: 45 }], 'Rambursare'), 'rambursare');
+
+        // poze (0009): trimitere micsorata, citire prin legatura temporara, reguli de acces, scoatere logica
+        var bigCanvas = document.createElement('canvas'); bigCanvas.width = 2400; bigCanvas.height = 1800;
+        var bc = bigCanvas.getContext('2d'); bc.fillStyle = '#eee'; bc.fillRect(0, 0, 2400, 1800); bc.fillStyle = '#333'; bc.font = '120px sans-serif'; bc.fillText('BON TEST', 200, 400);
+        var bigPng = await new Promise(function (ok) { bigCanvas.toBlob(ok, 'image/png'); });
+        var photo = await B.grup.uploadPhoto(db, grp, ge1, new File([bigPng], 'bon.png', { type: 'image/png' }), function () { return crypto.randomUUID(); });
+        check('poze: poza se trimite, cu rand in group_photos (cale <grup>/<cheltuiala>/..., autorul)', photo.path.indexOf(grp + '/' + ge1 + '/') === 0 && photo.created_by === user.id, photo.path);
+        var link = await db.storage.from(B.grup.BUCKET).createSignedUrl(photo.path, 60);
+        var got = link.error ? null : await fetch(link.data.signedUrl);
+        var gotBlob = got && got.ok ? await got.blob() : null;
+        check('poze: poza se citeste prin legatura temporara, ca JPEG micsorat', !!gotBlob && gotBlob.type === 'image/jpeg' && gotBlob.size < bigPng.size,
+          link.error ? link.error.message : gotBlob ? gotBlob.type + ' ' + gotBlob.size + ' B (original ' + bigPng.size + ' B)' : 'HTTP ' + (got && got.status));
+        var jpg = await B.grup.shrink(new File([bigPng], 'bon.png', { type: 'image/png' }));
+        var wrongWallet = await db.storage.from(B.grup.BUCKET).upload(wallet + '/' + crypto.randomUUID() + '/x.jpg', jpg.blob, { contentType: 'image/jpeg' });
+        check('poze: in portofelul personal nu se pot pune poze', !!wrongWallet.error, wrongWallet.error && wrongWallet.error.message);
+        var wrongPath = await db.storage.from(B.grup.BUCKET).upload('oriunde/x.jpg', jpg.blob, { contentType: 'image/jpeg' });
+        check('poze: o cale fara grup este refuzata', !!wrongPath.error, wrongPath.error && wrongPath.error.message);
+        var overwrite = await db.storage.from(B.grup.BUCKET).upload(photo.path, jpg.blob, { contentType: 'image/jpeg', upsert: true });
+        check('poze: o poza existenta nu se poate inlocui', !!overwrite.error, overwrite.error && overwrite.error.message);
+        var fakeAuthor = await db.from('group_photos').insert({ wallet_id: grp, entry_id: ge1, path: grp + '/' + ge1 + '/fals.jpg', created_by: crypto.randomUUID() });
+        check('poze: nu se poate scrie o poza in numele altcuiva', !!fakeAuthor.error, fakeAuthor.error && fakeAuthor.error.code);
+        var photo2 = await B.grup.uploadPhoto(db, grp, ge1, new File([bigPng], 'bon2.png', { type: 'image/png' }), function () { return crypto.randomUUID(); });
+        must(await db.from('group_photos').update({ deleted_at: new Date().toISOString() }).eq('id', photo2.id), 'scoatere poza');
+        var visible = must(await db.from('group_photos').select('id').eq('entry_id', ge1).is('deleted_at', null), 'poze vizibile');
+        check('poze: scoaterea este logica (o poza ramane vizibila, cealalta are data scoaterii)', visible.length === 1 && visible[0].id === photo.id, visible.length);
+        var photoAudit = must(await db.from('audit_log').select('action').eq('row_id', photo2.id).order('id'), 'jurnal poza');
+        check('poze: jurnalul tine adaugarea si scoaterea', photoAudit.map(function (a) { return a.action; }).join() === 'insert,update', photoAudit.map(function (a) { return a.action; }).join());
         async function groupBalances(client) {
           var ppl = must(await client.from('group_people').select('id, user_id').eq('wallet_id', grp), 'participanti');
           var ent = must(await client.from('group_entries').select('id, kind, amount, paid_by, group_shares (person_id, amount)').eq('wallet_id', grp).is('deleted_at', null), 'cheltuieli grup');
@@ -354,6 +384,10 @@
           var gu = (await db2.auth.getUser()).data.user;
           if (!gu) { var lg = await db2.auth.signInWithPassword({ email: params.get('email2'), password: params.get('password2') }); if (lg.error) throw new Error('login cont 2: ' + lg.error.message); gu = lg.data.user; }
           check('grup: contul 2 nu vede grupul inainte de invitatie', must(await db2.from('group_entries').select('id').eq('wallet_id', grp), 'grup 2').length === 0);
+          var strangerLink = await db2.storage.from(B.grup.BUCKET).createSignedUrl(photo.path, 60);
+          check('poze: cine nu e in grup nu poate deschide poza', !!strangerLink.error, strangerLink.error && strangerLink.error.message);
+          var strangerUp = await db2.storage.from(B.grup.BUCKET).upload(grp + '/' + ge1 + '/intrus.jpg', jpg.blob, { contentType: 'image/jpeg' });
+          check('poze: cine nu e in grup nu poate trimite poze', !!strangerUp.error, strangerUp.error && strangerUp.error.message);
           var gStranger = await gsave(db2, crypto.randomUUID(), 'expense', 5, pB, [{ person_id: pB, amount: 5 }]);
           check('grup: cine nu e membru nu poate scrie', !!gStranger.error, gStranger.error && gStranger.error.message);
           must(await db.rpc('save_group_person', { p_wallet: grp, p_person: pB, p_name: 'Bob', p_email: gu.email.toUpperCase() }), 'invitatie Bob');
@@ -368,6 +402,13 @@
             g2row.length === 1 && Number(g2row[0].amount) === 80 && g2row[0].created_by === user.id && g2row[0].updated_by === gu.id);
           var g2audit = must(await db.from('audit_log').select('user_id').eq('row_id', ge2).eq('action', 'update'), 'jurnal taxi');
           check('grup: jurnalul arata contul 2 ca autor al corecturii', g2audit.length === 1 && g2audit[0].user_id === gu.id, g2audit.length);
+          var memberLink = await db2.storage.from(B.grup.BUCKET).createSignedUrl(photo.path, 60);
+          check('poze: un membru obisnuit deschide poza', !memberLink.error, memberLink.error && memberLink.error.message);
+          var memberPhoto = await B.grup.uploadPhoto(db2, grp, ge2, new File([bigPng], 'bon3.png', { type: 'image/png' }), function () { return crypto.randomUUID(); });
+          check('poze: un membru obisnuit adauga poze', memberPhoto.created_by === gu.id);
+          var memberDel = await db2.storage.from(B.grup.BUCKET).remove([photo.path]);
+          var stillThere = await db.storage.from(B.grup.BUCKET).createSignedUrl(photo.path, 60);
+          check('poze: un membru obisnuit nu poate sterge definitiv fisierele', !stillThere.error, (memberDel.error ? memberDel.error.message : (memberDel.data || []).length + ' sterse') + ' / ' + (stillThere.error ? stillThere.error.message : 'fisierul exista'));
           var g2person = await db2.rpc('save_group_person', { p_wallet: grp, p_person: null, p_name: 'Intrus', p_email: null });
           check('grup: un membru obisnuit nu poate adauga participanti', !!g2person.error, g2person.error && g2person.error.message);
           var g2del = await db2.rpc('delete_group', { p_wallet: grp });
@@ -379,6 +420,9 @@
         } else {
           log.push('     (invitatia in grup nu s-a testat: lipseste data/private/test-account-2.txt)');
         }
+        var filesGone = await B.grup.removeGroupFiles(db, grp);
+        var listed = must(await db.storage.from(B.grup.BUCKET).list(grp + '/' + ge1), 'fisiere ramase');
+        check('poze: administratorul sterge definitiv fisierele grupului (toate, si cele scoase)', filesGone >= 2 && listed.length === 0, filesGone + ' sterse, ' + listed.length + ' raman');
         must(await db.rpc('delete_group', { p_wallet: grp }), 'stergere grup');
         made.group = null;
         check('grup: stergerea grupului scoate tot ce contine', must(await db.from('group_people').select('id').eq('wallet_id', grp), 'dupa stergere').length === 0 &&
@@ -409,7 +453,10 @@
         if (made.tags.length) must(await db.from('tags').delete().in('id', made.tags), 'curatenie etichete');
         if (made.accounts.length) must(await db.from('accounts').delete().in('id', made.accounts), 'curatenie conturi');
         if (guestUser) must(await db.rpc('remove_member', { p_wallet: wallet, p_user: guestUser.id }), 'curatenie membru 2');
-        if (made.group) must(await db.rpc('delete_group', { p_wallet: made.group }), 'curatenie grup');
+        if (made.group) {
+          await B.grup.removeGroupFiles(db, made.group);
+          must(await db.rpc('delete_group', { p_wallet: made.group }), 'curatenie grup');
+        }
         log.push('     curatenie: sterse ' + made.tx.length + ' cheltuieli, ' + made.tags.length + ' etichete, ' + made.accounts.length + ' conturi de test');
       } catch (err) {
         failed++; log.push('CURATENIE ESUATA: ' + err.message);

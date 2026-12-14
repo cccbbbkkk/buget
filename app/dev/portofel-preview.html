@@ -53,6 +53,10 @@
             { id: 'p1', name: 'Ana', user_id: U1 }, { id: 'p2', name: 'Dan', user_id: U2 }, { id: 'p3', name: 'Ioana', user_id: null },
             { id: 'p4', name: 'Mihai', user_id: null }, { id: 'p5', name: 'Radu', user_id: null }, { id: 'p6', name: 'Sorina', user_id: null }, { id: 'p7', name: 'Vlad', user_id: null }],
           wallet_invites: [{ id: 'i1', email: 'ioana@exemplu.ro', person_id: 'p3' }],
+          group_photos: [
+            { id: 'f1', entry_id: 'e1', path: 'g-1/e1/a.jpg', created_by: U1, created_at: '2026-12-12T10:05:00Z' },
+            { id: 'f2', entry_id: 'e1', path: 'g-1/e1/b.jpg', created_by: U2, created_at: '2026-12-12T10:06:00Z' },
+            { id: 'f3', entry_id: 'e2', path: 'g-1/e2/c.jpg', created_by: U2, created_at: '2026-12-12T21:30:00Z' }],
           group_entries: [
             { id: 'e1', kind: 'expense', date: '2026-12-12', title: 'Cazare cabana', amount: 1400, paid_by: 'p1', note: '2 nopti', created_by: U1, created_at: '2026-12-12T10:00:00Z', updated_by: null,
               group_shares: sh(P.map(function (p) { return [p, 200]; })) },
@@ -74,6 +78,16 @@
       window.supabase = { createClient: function () {
         return {
           from: query,
+          // spatiul de fisiere: legaturile duc la un bon desenat (SVG), ca miniaturile sa aiba ce arata
+          storage: { from: function () { return {
+            createSignedUrls: function (paths) { return Promise.resolve({ error: null, data: paths.map(function (p, i) {
+              var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="160"><rect width="120" height="160" fill="%23fffdf5"/>' +
+                '<text x="10" y="24" font-size="12">BON FISCAL</text><text x="10" y="50" font-size="10">' + p.split('/')[2] + '</text>' +
+                '<line x1="10" y1="70" x2="110" y2="70" stroke="%23999"/><text x="10" y="140" font-size="12">TOTAL</text></svg>';
+              return { path: p, signedUrl: 'data:image/svg+xml,' + svg.replace(/#/g, '%23') };
+            }) }); },
+            upload: function () { return Promise.resolve({ error: null }); }, remove: function () { return Promise.resolve({ error: null }); }
+          }; } },
           rpc: function () { return Promise.resolve({ data: W, error: null }); },
           auth: {
             onAuthStateChange: function (cb) { setTimeout(function () { cb('INITIAL_SESSION', /[?&]login/.test(location.search) ? null : { user: { id: U1, email: 'ana@exemplu.ro' } }); }, 0); },
@@ -114,6 +128,8 @@
         if (q.has('nou')) { document.querySelector('#portofele button').click(); }
         if (q.has('participanti')) { document.querySelector('#participanti summary').click(); only('participanti'); }
         if (q.has('solduri')) { only('solduri'); }
+        if (q.has('grafice')) { document.querySelector('#grafice summary').click(); only('grafice'); }
+        if (q.has('poze')) { document.querySelector('#lista button[aria-label^="Pozele pentru Cazare"]').click(); only('cheltuiala'); }
         // ?tastez: scrie 100 la suma si 10 la Dan, debifeaza Vlad, apoi noteaza ce au ajuns sa arate campurile
         if (q.has('tastez')) {
           var form = document.querySelector('#cheltuiala form'), amount = form.querySelectorAll('input[type="text"]')[1];

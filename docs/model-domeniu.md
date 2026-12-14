@@ -109,6 +109,7 @@ Nu are conturi, categorii sau solduri de cont; reia membrii, invitatiile, regula
 | **participant** (`group_people`) | nume (unic in grup), user_id (optional) | legat de un cont la primirea invitatiei (`wallet_invites.person_id`); poate ramane doar un nume |
 | **cheltuiala de grup** (`group_entries`) | kind (expense / transfer), data, ce, suma, a_platit (participant), nota, creat_de, modificat_de, sters_la | transfer = rambursare de la `a_platit` catre singurul participant din parti |
 | **parte** (`group_shares`) | cheltuiala, participant, suma, fixata (bool) | suma partilor = suma cheltuielii, verificat de baza la sfarsitul fiecarei tranzactii |
+| **poza** (`group_photos`) | cheltuiala, cale (`<grup>/<cheltuiala>/<id>.jpg` in spatiul privat `receipts`), marime, creat_de, sters_la | poza micsorata in browser (1600 px, JPEG); scoaterea e logica; fisierele se sterg doar odata cu grupul |
 Reguli: soldul participantului = cat a platit + ce a dat ca rambursare - partea lui - ce a primit; suma soldurilor = 0.
 Impartirea: egal intre cei bifati; partile fixate raman, restul se imparte egal, banii ramasi merg la primii din lista.
 Scrierea doar prin functii (`save_group_entry`, `delete_group_entry`, `save_group_person`, `remove_group_person`,
@@ -116,4 +117,4 @@ Scrierea doar prin functii (`save_group_entry`, `delete_group_entry`, `save_grou
 
 ## Istoric versiuni
 - v0.1 (2026-11-16): prima versiune, din analiza xlsx-ului si raspunsurile de pana acum.
-- v0.2 (2026-12-14): sectiunea 10, portofelul de grup.
+- v0.2 (2026-12-14): sectiunea 10, portofelul de grup. Tot atunci: pozele bonurilor (`group_photos`, 0009).

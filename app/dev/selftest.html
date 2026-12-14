@@ -261,6 +261,32 @@
         var sorted = Gr.sortEntries(entries.slice(0, 4), 'share-desc', {}, 'c').map(function (e) { return e.title; }).join();
         check('grup: sortarea dupa partea mea (rambursarea nu e parte din cost)', sorted === 'suvenir,taxi,cina,Rambursare', sorted);
         check('grup: cautarea ignora diacriticele', Gr.plain('Cină la Cabană') === 'cina la cabana');
+
+        // graficele: doar cheltuielile, zile fara goluri, pe luni la grupurile lungi
+        var cd = Gr.chartData(people, entries.concat([{ kind: 'expense', amount: 15.5, paid_by: 'a', group_shares: sh([['a', 15.5]]), date: '2026-12-04', title: 'cafea' }]));
+        check('grup grafice: total doar din cheltuieli (fara rambursari si sterse)', cd.total === 20550, cd.total);
+        check('grup grafice: pe zile, fara goluri, cu suma platita de fiecare',
+          !cd.byMonth && cd.buckets.map(function (b) { return b.label; }).join() === '01.12,02.12,03.12,04.12' && cd.buckets[3].by.a === 1550 && cd.buckets[3].total === 1550,
+          cd.buckets.map(function (b) { return b.label + ':' + b.total; }).join(' '));
+        check('grup grafice: a platit / partea pe participant', cd.people[0].paid === 10550 && cd.people[0].share === 4550 && cd.people[2].share === 10000, j(cd.people));
+        check('grup grafice: cele mai mari cheltuieli, in ordine', cd.top.map(function (e) { return e.title; }).join() === 'cina,taxi,suvenir,cafea');
+        var lung = Gr.chartData(people, [entries[0], { kind: 'expense', amount: 5, paid_by: 'b', group_shares: sh([['b', 5]]), date: '2027-03-10', title: 'x' }]);
+        check('grup grafice: grupul de peste 62 de zile se arata pe luni, fara goluri', lung.byMonth && lung.buckets.map(function (b) { return b.label; }).join() === 'dec 26,ian 27,feb 27,mar 27',
+          lung.buckets.map(function (b) { return b.label; }).join());
+      }
+
+      // Pozele: o imagine mare se micsoreaza in browser la latura de 1600 px, JPEG.
+      async function photoCheck() {
+        var c = document.createElement('canvas'); c.width = 3200; c.height = 2000;
+        var x = c.getContext('2d'); x.fillStyle = '#c00'; x.fillRect(0, 0, 3200, 2000);
+        var png = await new Promise(function (ok) { c.toBlob(ok, 'image/png'); });
+        var small = await B.grup.shrink(new File([png], 'bon.png', { type: 'image/png' }));
+        check('poze: micsorare la 1600 px pe latura mare, JPEG', small.width === 1600 && small.height === 1000 && small.blob.type === 'image/jpeg', small.width + 'x' + small.height + ' ' + small.blob.type + ' ' + small.blob.size + ' B');
+        var tiny = await B.grup.shrink(new File([await new Promise(function (ok) { var d = document.createElement('canvas'); d.width = 40; d.height = 30; d.toBlob(ok, 'image/png'); })], 'mic.png', { type: 'image/png' }));
+        check('poze: o poza mica nu se mareste', tiny.width === 40 && tiny.height === 30, tiny.width + 'x' + tiny.height);
+        var bad = null;
+        try { await B.grup.shrink(new File(['nu e poza'], 'text.jpg', { type: 'image/jpeg' })); } catch (e) { bad = e.message; }
+        check('poze: un fisier care nu e poza este refuzat cu mesaj', !!bad && /nu pare o poza/.test(bad), bad);
       }
 
       try {
@@ -296,6 +322,7 @@
         check('import: randurile de venit se unesc pe nume, fara zile si sume', groups.join('|') === 'ion|ion|cash|lichid depo ron|depo ron|retururi|retururi|cc eur|bonuri ana', groups.join('|'));
         await exportCheck();
         groupCheck();
+        await photoCheck();
         bridgeCheck('demo', demo, importCheck('demo', demo));
         showCharts(demo);
         log.push('demo: ' + JSON.stringify(s));

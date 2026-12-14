@@ -297,6 +297,21 @@ Din validarea modelului v0.1 pe dump (2026-11-20, detalii in `analiza-chelt.md`,
   99/99 pe baza reala, de doua ori la rand (sume refuzate, scrieri directe blocate, corectura cu parte fixata, solduri,
   jurnal, invitatie cu al doilea cont care corecteaza cheltuiala altuia, scoatere, stergerea grupului), capturi pe
   `app/dev/portofel-preview.html?grup`. Neverificat: formularele apasate de mana in pagina reala.
+  Confirmat de utilizator dupa commit: „pare ca face”.
+- **2026-12-14 (portofel de grup, pasii 2 si 3: poze si grafice)**: cerut de utilizator. `supabase/migrations/0009_grup_poze.sql`
+  (de rulat de utilizator): spatiul privat `receipts` (cel mult 5 MB pe fisier, doar imagini), tabelul `group_photos`
+  (cine si cand, cu jurnal), regulile: vad si adauga poze doar membrii grupului, nimeni nu inlocuieste o poza, fisierele
+  le sterge definitiv doar administratorul, odata cu grupul (din pagina, inainte de `delete_group`, pentru ca Supabase
+  nu permite stergerea fisierelor din SQL). In formularul cheltuielii: miniaturi (atinge = poza mare), „+ Adauga poze”
+  (mai multe odata; la o cheltuiala noua pleaca dupa salvare), „Scoate” (logic); in lista, „2 poze” pe rand. Graficele
+  grupului (card „Grafice”, doar cheltuieli): a platit / partea din cost pe participant, pe zile (pe luni peste 62 de
+  zile) stivuit dupa cine a platit, cele mai mari 10 cheltuieli; culoarea tine de participant; fiecare cu tabel.
+  Verificat: autotest (8 verificari noi: date de grafice, micsorare 3200x2000 -> 1600x1000 JPEG, fisier care nu e poza),
+  capturi pe previzualizare (`?grup&poze`, `?grup&grafice`), latime de telefon. 0009 rulat de utilizator;
+  `tools/e2e.sh` 113/113 pe baza reala, de trei ori la rand (14 verificari noi pentru poze: trimitere micsorata,
+  citire prin legatura temporara, refuz in portofelul personal / cale gresita / inlocuire / autor fals / cont din afara
+  grupului, scoatere logica cu jurnal, membru obisnuit care deschide si adauga dar nu sterge, stergerea fisierelor de
+  catre administrator). Neverificat: poza facuta cu camera unui telefon real. Exportul grupului in xlsx ramane de facut.
 
 ## E. Portofel de grup (in discutie)
 - **E1 Conturile prietenilor (amanat).** Variante: (a) administratorul le creeaza in Supabase (Add user, Auto Confirm);
