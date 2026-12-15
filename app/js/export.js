@@ -155,10 +155,10 @@
     return [despre, miscari, conturi, categorii, etichete, constatari, membri, jurnal];
   }
 
-  function fileName(walletName, when) {
+  function fileName(walletName, when, prefix) {
     var d = new Date(when);
     var slug = String(walletName || 'portofel').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'portofel';
-    return 'buget-' + slug + '-' + d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2) + '.xlsx';
+    return (prefix || 'buget') + '-' + slug + '-' + d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2) + '.xlsx';
   }
 
   // Intoarce { blob, fileName, data }
@@ -170,5 +170,5 @@
     return { blob: blob, fileName: fileName(wallet.name, info.exportedAt), data: data };
   }
 
-  B.exporter = { collect: collect, sheets: sheets, run: run, fileName: fileName };
+  B.exporter = { collect: collect, sheets: sheets, run: run, fileName: fileName, all: all, json: json, yesNo: yesNo };
 })(window.Buget = window.Buget || {});

@@ -20,6 +20,7 @@
   <script src="../js/bridge.js"></script>
   <script src="../js/xlsxwrite.js"></script>
   <script src="../js/export.js"></script>
+  <script src="../js/exportgrup.js"></script>
   <script src="../js/grup.js"></script>
   <script src="../js/ui.js"></script>
   <script>
@@ -69,6 +70,63 @@
         if (new URLSearchParams(location.search).has('salveaza')) {
           var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'export-test.xlsx'; document.body.appendChild(a); a.click();
         }
+      }
+      // Exportul grupului: un grup fictiv trece prin foi si prin scriitorul xlsx, apoi se citeste inapoi.
+      async function groupExportCheck() {
+        var A = 'p-a', Bo = 'p-b', C = 'p-c';
+        var data = {
+          members: [{ user_id: 'u-1', display_name: 'Ana din cont', role: 'admin', created_at: '2026-12-01T10:00:00Z' }],
+          people: [{ id: A, name: 'Ana', user_id: 'u-1', created_by: 'u-1', created_at: '2026-12-01T10:00:00Z' },
+            { id: Bo, name: 'Bogdan', user_id: null, created_by: 'u-1', created_at: '2026-12-01T10:01:00Z' },
+            { id: C, name: 'Cris', user_id: null, created_by: 'u-1', created_at: '2026-12-01T10:02:00Z' }],
+          entries: [
+            { id: 'e-1', kind: 'expense', date: '2026-12-02', title: 'Cina & „vin”', amount: 100, paid_by: A, note: null, created_by: 'u-1', updated_by: 'u-vechi', created_at: '2026-12-02T20:00:00Z', updated_at: '2026-12-02T21:00:00Z', deleted_at: null },
+            { id: 'e-2', kind: 'expense', date: '2026-12-03', title: 'Benzina', amount: 30, paid_by: Bo, note: '=1+1', created_by: 'u-1', updated_by: null, created_at: '2026-12-03T08:00:00Z', updated_at: '2026-12-03T08:00:00Z', deleted_at: null },
+            { id: 'e-3', kind: 'transfer', date: '2026-12-04', title: 'Rambursare', amount: 10, paid_by: C, note: null, created_by: 'u-1', updated_by: null, created_at: '2026-12-04T08:00:00Z', updated_at: '2026-12-04T08:00:00Z', deleted_at: null },
+            { id: 'e-4', kind: 'expense', date: '2026-12-05', title: 'Gresita', amount: 999, paid_by: C, note: null, created_by: 'u-1', updated_by: null, created_at: '2026-12-05T08:00:00Z', updated_at: '2026-12-05T08:00:00Z', deleted_at: '2026-12-05T09:00:00Z' }],
+          shares: [
+            { id: 's-1', entry_id: 'e-1', person_id: A, amount: 33.34, fixed: false }, { id: 's-2', entry_id: 'e-1', person_id: Bo, amount: 33.33, fixed: false },
+            { id: 's-3', entry_id: 'e-1', person_id: C, amount: 33.33, fixed: false }, { id: 's-4', entry_id: 'e-2', person_id: A, amount: 10, fixed: true },
+            { id: 's-5', entry_id: 'e-2', person_id: Bo, amount: 20, fixed: false }, { id: 's-6', entry_id: 'e-3', person_id: A, amount: 10, fixed: false },
+            { id: 's-7', entry_id: 'e-4', person_id: C, amount: 999, fixed: false }],
+          invites: [{ id: 'i-1', person_id: C }],
+          photos: [{ id: 'f-1', entry_id: 'e-1', path: 'w/e-1/f-1.jpg', size_bytes: 20480, created_by: 'u-1', created_at: '2026-12-02T20:05:00Z', deleted_at: null },
+            { id: 'f-2', entry_id: 'e-1', path: 'w/e-1/f-2.jpg', size_bytes: 10240, created_by: 'u-1', created_at: '2026-12-02T20:06:00Z', deleted_at: '2026-12-02T20:07:00Z' }],
+          audit: [{ id: 9, at: '2026-12-02T20:00:00Z', user_id: 'u-1', table_name: 'group_entries', action: 'insert', row_id: 'e-1', old_row: null, new_row: { amount: 100 } }]
+        };
+        var meta = { walletName: 'Excursia la munte 2024', currency: 'RON', exportedAt: Date.UTC(2026, 11, 15, 12), exportedBy: 'Ana', version: 'abc1234' };
+        var sheets = B.groupExport.sheets(data, meta);
+        check('export grup: foile', sheets.map(function (s) { return s.name; }).join() === 'Despre,Cheltuieli,Parti,Solduri,Participanti,Poze,Jurnal');
+        var buf = await (await B.xlsxWrite.build(sheets)).arrayBuffer(), K = B.xlsx.key;
+        var v = function (wb, r, c) { var x = wb.cells.get(K(r, c)); return x ? x.v : null; };
+        var ch = await B.xlsx.readWorkbook(buf, 'Cheltuieli');
+        check('export grup: fisierul are 7 foi, un rand pe cheltuiala', ch.sheetNames.length === 7 && ch.maxRow === 5, ch.maxRow);
+        check('export grup: o coloana pe participant', v(ch, 1, 6) === 'Ana' && v(ch, 1, 7) === 'Bogdan' && v(ch, 1, 8) === 'Cris');
+        check('export grup: partile pe coloane, suma lor = suma', v(ch, 2, 4) === 100 && v(ch, 2, 6) === 33.34 && v(ch, 2, 7) === 33.33 && v(ch, 2, 8) === 33.33 && v(ch, 2, 3) === 'Cina & „vin”');
+        check('export grup: cine nu participa are celula goala', v(ch, 3, 8) === null && v(ch, 3, 6) === 10);
+        check('export grup: rambursarea, la cel care primeste', v(ch, 4, 2) === 'Rambursare' && v(ch, 4, 5) === 'Cris' && v(ch, 4, 6) === 10 && v(ch, 4, 8) === null);
+        check('export grup: poze numarate fara cele scoase; autori; text cu = ramane text', v(ch, 2, 10) === 1 && v(ch, 2, 11) === 'Ana' && v(ch, 2, 12) === 'fost membru' &&
+          v(ch, 3, 9) === '=1+1' && ch.formulaCount === 0);
+        check('export grup: cheltuiala stearsa ramane, cu data stergerii', v(ch, 5, 4) === 999 && typeof v(ch, 5, 15) === 'number' && v(ch, 2, 15) === null);
+        var pa = await B.xlsx.readWorkbook(buf, 'Parti');
+        check('export grup: un rand pe parte, cu „scrisa de mana”', pa.maxRow === 8 && v(pa, 2, 4) === 'Ana' && v(pa, 5, 4) === 'Ana' && v(pa, 5, 6) === 'Da' && v(pa, 2, 6) === 'Nu', pa.maxRow);
+        var so = await B.xlsx.readWorkbook(buf, 'Solduri');
+        check('export grup: solduri fara cheltuiala stearsa', v(so, 2, 2) === 100 && v(so, 2, 3) === 43.34 && v(so, 2, 5) === 10 && v(so, 2, 6) === 46.66 &&
+          v(so, 3, 6) === -23.33 && v(so, 4, 4) === 10 && v(so, 4, 6) === -23.33, [v(so, 2, 6), v(so, 3, 6), v(so, 4, 6)].join());
+        check('export grup: cine cui da', v(so, 6, 1) === 'Cine cui da' && v(so, 7, 1) === 'Bogdan ii da lui Ana' && v(so, 7, 6) === 23.33 && v(so, 8, 1) === 'Cris ii da lui Ana', v(so, 7, 1));
+        var pp = await B.xlsx.readWorkbook(buf, 'Participanti');
+        check('export grup: participanti, cont si invitatie', v(pp, 2, 2) === 'Da' && v(pp, 2, 3) === 'Ana din cont' && v(pp, 3, 4) === 'Nu' && v(pp, 4, 4) === 'Da' && v(pp, 2, 5) === 1);
+        var noInv = Object.assign({}, data, { invites: null });
+        var pp2 = B.groupExport.sheets(noInv, meta)[4];
+        check('export grup: fara drept de administrator, coloana invitatiilor ramane goala', pp2.rows[2][3] === '');
+        var po = await B.xlsx.readWorkbook(buf, 'Poze');
+        check('export grup: pozele, si cele scoase, fara imagini', po.maxRow === 3 && v(po, 2, 3) === 20 && v(po, 2, 7) === 'w/e-1/f-1.jpg' && typeof v(po, 3, 6) === 'number');
+        var de = await B.xlsx.readWorkbook(buf, 'Despre'), about = {};
+        for (var r = 2; r <= de.maxRow; r++) about[v(de, r, 1)] = v(de, r, 2);
+        check('export grup: Despre', about['Grup'] === 'Excursia la munte 2024' && about['Totalul cheltuielilor'] === '130.00 RON' &&
+          about['Cheltuieli (din care sterse)'] === '3 (1)' && about['Poze (din care scoase)'] === '2 (1)', about['Totalul cheltuielilor']);
+        check('export grup: numele fisierului', B.exporter.fileName(meta.walletName, meta.exportedAt, 'grup') === 'grup-excursia-la-munte-2024-2026-12-15.xlsx');
+        check('export grup: fara adrese de e-mail', !JSON.stringify(sheets).match(/@/));
       }
       function summary(d) {
         return {
@@ -321,6 +379,7 @@
         var G = B.importer.accountGroup, groups = ['ion 11', 'ion 3', 'cash 22-8', 'lichid depo ron5.17', 'depo ron 16', 'retur magazin 21 x 6', 'Retururi', 'cc eur +320', 'bonuri ana'].map(G);
         check('import: randurile de venit se unesc pe nume, fara zile si sume', groups.join('|') === 'ion|ion|cash|lichid depo ron|depo ron|retururi|retururi|cc eur|bonuri ana', groups.join('|'));
         await exportCheck();
+        await groupExportCheck();
         groupCheck();
         await photoCheck();
         bridgeCheck('demo', demo, importCheck('demo', demo));

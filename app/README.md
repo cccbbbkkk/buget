@@ -51,6 +51,7 @@ Daca ceva nu este recunoscut, tabul „Verificari” spune ce lipseste.
 | `js/footer.js` | subsolul paginii: commitul publicat si, pe site, anuntul cand s-a publicat altul („Reincarca pagina”) |
 | `js/import.js` | importul foii in portofel: planul de miscari si de constatari lunare (solduri, curs, avere), scrierea in transe, stergerea in bloc |
 | `js/charts.js` | graficele (SVG, fara biblioteci), folosite si de portofel; culorile sunt variabilele `--s1..--s8` din `css/app.css` |
+| `js/exportgrup.js` | exportul portofelului de grup in .xlsx: cheltuielile cu partea fiecaruia pe coloane, partile, soldurile si „cine cui da”, participantii, lista pozelor, jurnalul |
 | `js/grup.js` | portofelul de grup (cheltuieli impartite cu prietenii): impartirea, soldurile, rambursarile propuse, filtrul „doar ale mele”, sortarea si ecranul lui |
 | `js/ui.js` | interfata |
 | `dev/selftest.html` | autotest |
@@ -74,5 +75,5 @@ Un portofel poate fi si **de grup** (`supabase/migrations/0007_grup.sql`, `js/gr
 aplicatie), cheltuieli platite de unul si impartite egal intre cei bifati (orice parte se poate fixa, restul se imparte
 egal), rambursari, soldul fiecaruia, rambursari propuse, filtrul „doar ale mele” si sortarea listei. Orice membru
 scrie orice cheltuiala; jurnalul tine toate operatiile. Pozele bonurilor (0009) stau in spatiul privat `receipts`, micsorate in
-browser; graficele grupului: a platit / partea fiecaruia, pe zile (sau luni) dupa cine a platit, cele mai mari cheltuieli. Previzualizare: `dev/portofel-preview.html?grup`
-(`&corectez`, `&rambursare`, `&mele`, `&participanti`, `&tastez`, `&poze`, `&grafice`, `&latime&ingust`).
+browser; exportul in xlsx (`js/exportgrup.js`) poate fi facut de orice membru; graficele grupului: a platit / partea fiecaruia, pe zile (sau luni) dupa cine a platit, cele mai mari cheltuieli. Previzualizare: `dev/portofel-preview.html?grup`
+(`&corectez`, `&rambursare`, `&mele`, `&participanti`, `&tastez`, `&poze`, `&grafice`, `&exporta`, `&latime&ingust`).

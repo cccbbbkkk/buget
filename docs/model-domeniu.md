@@ -117,4 +117,4 @@ Scrierea doar prin functii (`save_group_entry`, `delete_group_entry`, `save_grou
 
 ## Istoric versiuni
 - v0.1 (2026-11-16): prima versiune, din analiza xlsx-ului si raspunsurile de pana acum.
-- v0.2 (2026-12-14): sectiunea 10, portofelul de grup. Tot atunci: pozele bonurilor (`group_photos`, 0009).
+- v0.2 (2026-12-14): sectiunea 10, portofelul de grup. Tot atunci: pozele bonurilor (`group_photos`, 0009). 2026-12-15: exportul grupului in xlsx (fara schimbari de schema).

@@ -312,6 +312,17 @@ Din validarea modelului v0.1 pe dump (2026-11-20, detalii in `analiza-chelt.md`,
   citire prin legatura temporara, refuz in portofelul personal / cale gresita / inlocuire / autor fals / cont din afara
   grupului, scoatere logica cu jurnal, membru obisnuit care deschide si adauga dar nu sterge, stergerea fisierelor de
   catre administrator). Neverificat: poza facuta cu camera unui telefon real. Exportul grupului in xlsx ramane de facut.
+- **2026-12-15 (portofel de grup, exportul in xlsx)**: cerut de utilizator; varianta propusa acceptata. Cardul „Export in
+  xlsx” din ecranul grupului, pentru **orice membru**; fisierul `grup-<nume>-<data>.xlsx` (`js/exportgrup.js`), cu foile:
+  Despre; Cheltuieli (un rand pe cheltuiala sau rambursare, **o coloana pe participant cu partea lui**, poze numarate,
+  cine a adaugat / modificat, „Sters la”, id); Parti (un rand pe cheltuiala si persoana, cu „scrisa de mana”, pentru
+  refacere); Solduri (a platit, partea din cost, rambursari trimise / primite, sold) si sub ele „cine cui da”;
+  Participanti (are cont, invitatie in asteptare: vazuta doar de administrator, in rest coloana goala); Poze (lista, cu
+  calea fisierului; **imaginile nu intra**, raman in aplicatie); Jurnal. Randurile sterse raman, marcate; soldurile nu
+  le includ. **Fara adrese de e-mail** in fisier. Fara migrare noua. Verificat: autotest (17 verificari noi, pe un grup
+  fictiv citit inapoi din xlsx), previzualizare `?grup&exporta`, `tools/e2e.sh` 118/118 pe baza reala (5 verificari noi:
+  tot grupul citit in pagini, 7 foi, soldurile din fisier = cele din aplicatie, cheltuiala stearsa prezenta, un membru
+  obisnuit exporta acelasi continut fara invitatii). De confirmat de utilizator: fisierul deschis in Excel.
 
 ## E. Portofel de grup (in discutie)
 - **E1 Conturile prietenilor (amanat).** Variante: (a) administratorul le creeaza in Supabase (Add user, Auto Confirm);

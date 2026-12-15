@@ -638,6 +638,41 @@
     }
 
     // ---------------------------------------------------------------- stergerea grupului
+    // ---------------------------------------------------------------- export in xlsx (orice membru)
+    function exportCard() {
+      if (!B.groupExport) return null;
+      var status = el('p', { class: 'muted', role: 'status' });
+      async function doExport(ev) {
+        if (state.busy) return;
+        var button = ev.target;
+        state.busy = true; button.disabled = true; message('');
+        try {
+          var v = B.version, mine = me();
+          var res = await B.groupExport.run(db, state.wallet, {
+            isAdmin: isAdmin(),
+            exportedBy: mine ? mine.name : state.member ? state.member.display_name : '',
+            version: v ? v.short + ' (' + v.message + ')' : null
+          }, function (text) { status.textContent = text; });
+          var url = URL.createObjectURL(res.blob);
+          var a = el('a', { href: url, download: res.fileName });
+          document.body.appendChild(a); a.click(); a.remove();
+          setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+          var d = res.data;
+          status.textContent = 'Am descarcat „' + res.fileName + '”: ' + d.entries.length + ' cheltuieli si rambursari, ' + d.people.length +
+            ' participanti, ' + (d.photos ? d.photos.length : 0) + ' poze in lista, ' + d.audit.length + ' linii de jurnal.';
+        } catch (err) {
+          status.textContent = '';
+          message('Exportul nu a reusit: ' + explain(err), true);
+        } finally { state.busy = false; button.disabled = false; }
+      }
+      return el('section', { class: 'card', id: 'export' }, el('details', null,
+        el('summary', null, el('strong', null, 'Export in xlsx')),
+        el('p', { class: 'muted' }, 'Descarca tot grupul intr-un fisier Excel: cheltuielile cu partea fiecaruia pe coloane, solduri si „cine cui da”, ' +
+          'participanti, lista pozelor si jurnalul. Intra si cele sterse (marcate „Sters la”). Pozele raman in aplicatie, iar adresele de e-mail nu intra in fisier.'),
+        el('p', null, el('button', { type: 'button', class: 'primary', onclick: doExport }, 'Descarca grupul (.xlsx)')),
+        status));
+    }
+
     function dangerCard() {
       if (!isAdmin()) return null;
       return el('section', { class: 'card', id: 'sterge-grup' }, el('details', null,
@@ -713,7 +748,7 @@
     }
 
     function view() {
-      return [ctx.walletBar(), state.showPassword ? ctx.passwordCard() : null, summaryCard(), entryCard(), listCard(), balanceCard(), chartsCard(), peopleCard(), dangerCard()];
+      return [ctx.walletBar(), state.showPassword ? ctx.passwordCard() : null, summaryCard(), entryCard(), listCard(), balanceCard(), chartsCard(), peopleCard(), exportCard(), dangerCard()];
     }
 
     return { load: load, view: view, reset: reset };

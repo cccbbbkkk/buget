@@ -49,7 +49,8 @@ deschisa direct din fisier). Se verifica cu `tools/selftest.sh [cale/fisier.xlsx
 verificare vizuala: `msedge --headless=new --screenshot=... "file:///.../app/index.html?demo&tab=luna"`.
 
 ## Jurnalul de sesiune
-La cererea „scrie sesiunea”: `D:\work\ses\buget\sesiune-<yymmddHHMM>.md`, **in afara repo-ului** (repo-ul e public,
+La cererea „scrie sesiunea”: `D:\work\ses\buget\sesiune-<subiect>-<yymmddHHMM>.md`, **in afara repo-ului**; `<subiect>`
+e un indiciu scurt, camelCase, despre ce a fost sesiunea (ex. `sesiune-tipPortofelGrup-2612151708.md`) (repo-ul e public,
 discutiile nu se publica; vezi `D:\work\ses\README.md`). Timestamp curent, nu se suprascrie un fisier
 vechi; o a doua salvare din acelasi chat = fisier nou cu ce s-a intamplat de la prima, cu link la ea. In romana, cu
 sectiunile: Context, Analiza, Decizii ale utilizatorului, Modificari aplicate, Verificari, Probleme intalnite si

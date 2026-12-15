@@ -69,10 +69,12 @@
             { id: 'e5', kind: 'transfer', date: '2026-12-14', title: 'Rambursare', amount: 150, paid_by: 'p7', note: null, created_by: U1, created_at: '2026-12-14T08:00:00Z', updated_by: null,
               group_shares: sh([['p1', 150]]) }]
         };
+        data.group_shares = [];
+        data.group_entries.forEach(function (e) { e.group_shares.forEach(function (s, i) { data.group_shares.push({ id: e.id + '-' + i, entry_id: e.id, person_id: s.person_id, amount: s.amount, fixed: s.fixed }); }); });
       }
       function query(table) {
         var q = { then: function (ok) { return Promise.resolve({ data: data[table] || [], error: null }).then(ok); } };
-        ['select', 'eq', 'gte', 'is', 'in', 'not', 'order', 'limit', 'insert', 'update', 'delete', 'single'].forEach(function (m) { q[m] = function () { return q; }; });
+        ['select', 'eq', 'gte', 'is', 'in', 'not', 'order', 'limit', 'range', 'insert', 'update', 'delete', 'single'].forEach(function (m) { q[m] = function () { return q; }; });
         return q;
       }
       window.supabase = { createClient: function () {
@@ -105,6 +107,7 @@
   <script src="../js/import.js"></script>
   <script src="../js/xlsxwrite.js"></script>
   <script src="../js/export.js"></script>
+  <script src="../js/exportgrup.js"></script>
   <script src="../js/demo.js"></script>
   <script src="../js/charts.js"></script>
   <script src="../js/grup.js"></script>
@@ -130,6 +133,13 @@
         if (q.has('solduri')) { only('solduri'); }
         if (q.has('grafice')) { document.querySelector('#grafice summary').click(); only('grafice'); }
         if (q.has('poze')) { document.querySelector('#lista button[aria-label^="Pozele pentru Cazare"]').click(); only('cheltuiala'); }
+        // ?grup&exporta: cardul de export deschis si butonul apasat (fisierul nu se salveaza); rezultatul in data-export
+        if (q.has('exporta')) {
+          HTMLAnchorElement.prototype.click = function () { if (!this.download) return; document.body.setAttribute('data-fisier', this.download); };
+          document.querySelector('#export summary').click(); only('export');
+          document.querySelector('#export button.primary').click();
+          setTimeout(function () { document.body.setAttribute('data-export', document.querySelector('#export [role="status"]').textContent); }, 1500);
+        }
         // ?tastez: scrie 100 la suma si 10 la Dan, debifeaza Vlad, apoi noteaza ce au ajuns sa arate campurile
         if (q.has('tastez')) {
           var form = document.querySelector('#cheltuiala form'), amount = form.querySelectorAll('input[type="text"]')[1];

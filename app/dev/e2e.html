@@ -20,6 +20,7 @@
   <script src="../js/bridge.js"></script>
   <script src="../js/xlsxwrite.js"></script>
   <script src="../js/export.js"></script>
+  <script src="../js/exportgrup.js"></script>
   <script src="../js/grup.js"></script>
   <script>
     (async function () {
@@ -380,6 +381,25 @@
         must(await db.rpc('remove_group_person', { p_person: pD }), 'stergere Dana');
         check('grup: un participant nefolosit se poate sterge', must(await db.from('group_people').select('id').eq('id', pD), 'Dana').length === 0);
 
+        // exportul grupului in xlsx, citit in pagini mici (ca paginarea sa fie folosita) si scris in fisier
+        var gx = await B.groupExport.collect(db, grp, { isAdmin: true, pageSize: 2 });
+        var gCount = async function (table) { var r = await db.from(table).select('id', { count: 'exact', head: true }).eq('wallet_id', grp); if (r.error) throw r.error; return r.count; };
+        var gAuditN = (await db.from('audit_log').select('id', { count: 'exact', head: true }).eq('wallet_id', grp)).count;
+        check('export grup: toate cheltuielile (si cele sterse), partile, participantii, pozele si jurnalul',
+          gx.entries.length === await gCount('group_entries') && gx.shares.length === await gCount('group_shares') && gx.people.length === await gCount('group_people') &&
+          gx.photos.length === await gCount('group_photos') && gx.audit.length === gAuditN && Array.isArray(gx.invites),
+          [gx.entries.length, gx.shares.length, gx.people.length, gx.photos.length, gx.audit.length].join(' / '));
+        var gxSheets = B.groupExport.sheets(gx, { walletName: 'test grup', currency: 'RON', exportedAt: Date.now() });
+        var gxBuf = await (await B.xlsxWrite.build(gxSheets)).arrayBuffer();
+        var gxCh = await B.xlsx.readWorkbook(gxBuf, 'Cheltuieli');
+        check('export grup: fisierul are 7 foi, cate un rand pe cheltuiala', gxCh.sheetNames.length === 7 && gxCh.maxRow === gx.entries.length + 1, gxCh.maxRow);
+        var gxIds = gx.people.map(function (p) { return p.id; }), gxSol = gxSheets[3].rows;
+        check('export grup: soldurile din fisier sunt cele din aplicatie (eu -45, Cris +45)',
+          gxSol[gxIds.indexOf(pMe)][5] === gBal2[pMe].balance / 100 && gxSol[gxIds.indexOf(pC)][5] === gBal2[pC].balance / 100,
+          gxSol[gxIds.indexOf(pMe)][5] + ' / ' + gxSol[gxIds.indexOf(pC)][5]);
+        var gxDel = gxSheets[1].rows.filter(function (r) { return r[r.length - 2] === ge1; })[0];
+        check('export grup: cheltuiala stearsa este in fisier, cu data stergerii', !!gxDel && !!gxDel[gxDel.length - 3]);
+
         if (params.get('email2')) {
           var gu = (await db2.auth.getUser()).data.user;
           if (!gu) { var lg = await db2.auth.signInWithPassword({ email: params.get('email2'), password: params.get('password2') }); if (lg.error) throw new Error('login cont 2: ' + lg.error.message); gu = lg.data.user; }
@@ -406,6 +426,11 @@
           check('poze: un membru obisnuit deschide poza', !memberLink.error, memberLink.error && memberLink.error.message);
           var memberPhoto = await B.grup.uploadPhoto(db2, grp, ge2, new File([bigPng], 'bon3.png', { type: 'image/png' }), function () { return crypto.randomUUID(); });
           check('poze: un membru obisnuit adauga poze', memberPhoto.created_by === gu.id);
+          var gx2 = await B.groupExport.collect(db2, grp, { isAdmin: false });
+          var gxA = await B.groupExport.collect(db, grp, { isAdmin: true });
+          check('export grup: un membru obisnuit exporta tot grupul, ca administratorul (fara invitatii)',
+            gx2.entries.length === gxA.entries.length && gx2.shares.length === gxA.shares.length && gx2.photos.length === gxA.photos.length &&
+            gx2.audit.length === gxA.audit.length && gx2.invites === null, [gx2.entries.length, gx2.photos.length, gx2.audit.length].join(' / '));
           var memberDel = await db2.storage.from(B.grup.BUCKET).remove([photo.path]);
           var stillThere = await db.storage.from(B.grup.BUCKET).createSignedUrl(photo.path, 60);
           check('poze: un membru obisnuit nu poate sterge definitiv fisierele', !stillThere.error, (memberDel.error ? memberDel.error.message : (memberDel.data || []).length + ' sterse') + ' / ' + (stillThere.error ? stillThere.error.message : 'fisierul exista'));
