@@ -13,7 +13,7 @@ plus `suma_baza` in RON la cursul zilei.
 |---|---|---|
 | **portofel** | nume, moneda_baza (RON), moneda_raportare (EUR) | un singur portofel la inceput |
 | **membru** | utilizator_auth_id, nume_afisat, rol (admin / membru), activ, drepturi (json: sectiune -> nimic / citire / scriere) | sectiuni: venituri, cheltuieli, conturi, imprumuturi, plan, depozite, administrare (A2) |
-| **jurnal** | membru_id, la, entitate, entitate_id, actiune, valori_vechi (json), valori_noi (json), dispozitiv | scris de trigger in baza, niciodata blocant (A4) |
+| **jurnal** | membru_id, la, entitate, entitate_id, actiune, valori_vechi (json), valori_noi (json), dispozitiv | scris de trigger in baza, niciodata blocant (A4); citit in aplicatie in cardul „Jurnal” al oricarui portofel |
 
 ## 2. Conturi
 | Entitate | Campuri | Note |

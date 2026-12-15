@@ -322,7 +322,21 @@ Din validarea modelului v0.1 pe dump (2026-11-20, detalii in `analiza-chelt.md`,
   le includ. **Fara adrese de e-mail** in fisier. Fara migrare noua. Verificat: autotest (17 verificari noi, pe un grup
   fictiv citit inapoi din xlsx), previzualizare `?grup&exporta`, `tools/e2e.sh` 118/118 pe baza reala (5 verificari noi:
   tot grupul citit in pagini, 7 foi, soldurile din fisier = cele din aplicatie, cheltuiala stearsa prezenta, un membru
-  obisnuit exporta acelasi continut fara invitatii). De confirmat de utilizator: fisierul deschis in Excel.
+  obisnuit exporta acelasi continut fara invitatii). Confirmat de utilizator (2026-12-15): se deschide bine in Excel.
+- **2026-12-15 (jurnalul in aplicatie)**: semnalat de utilizator: jurnalul se scria in baza (`audit_log`, din 0001), dar
+  nu se vedea nicaieri in aplicatie (doar in export si in Supabase). Hotarat: cardul **„Jurnal”** in **ambele**
+  portofele si, ca **regula, in orice fel de portofel nou** (`js/jurnal.js`, comun); inchis implicit, **cate 15
+  operatii** (nu 50, la cererea utilizatorului), cele mai noi sus, cu „Mai multe”; liniile in cuvinte, nu JSON; il vad
+  toti membrii; adresele de e-mail din invitatii nu apar. **„Istoric”** pe fiecare rand din lista de cheltuieli /
+  miscari: jurnalul doar al acelei miscari (cu etichetele, partile si pozele ei). O operatie = randurile aceluiasi om
+  din aceeasi tranzactie a bazei, plus etichetele / partile / pozele puse in cateva secunde dupa miscarea lor; doua
+  salvari ale aceleiasi miscari raman doua operatii. Importul apare ca o singura linie (asa se scrie in baza). Fara
+  migrare noua. Ramas: jurnalul unui grup sters ramane in baza, dar nu mai poate fi citit din aplicatie (nu mai exista
+  membri ai grupului); de discutat la nevoie (de exemplu export automat inainte de stergere). Verificat: autotest (16
+  verificari noi: gruparea, frazele, fara e-mail, citirea pe pagini cu o operatie taiata intre pagini), capturi pe
+  previzualizare (`?jurnal`, `?istoric`, `?grup&jurnal`, `?grup&istoric`, latime de telefon), `tools/e2e.sh` pe baza
+  reala: toate trec (5 verificari noi: istoricul unei miscari personale cu etichetele ei, istoricul unei cheltuieli de
+  grup cu partile si pozele, filtrul pe campurile JSON functioneaza in Supabase, cea mai noua operatie sus).
 
 ## E. Portofel de grup (in discutie)
 - **E1 Conturile prietenilor (amanat).** Variante: (a) administratorul le creeaza in Supabase (Add user, Auto Confirm);

@@ -20,6 +20,11 @@
   <script>
     (function () {
       var U1 = 'u-1', U2 = 'u-2', W = 'w-1';
+      // jurnalul fictiv: randuri ca cele scrise de write_audit; `log` le intoarce cele mai noi intai, ca baza
+      var logId = 0;
+      var A = function (at, user, table, action, o, n) { return { id: ++logId, at: at, user_id: user, table_name: table, action: action, row_id: (n || o).id || null, old_row: o, new_row: n }; };
+      var log = function (rows) { return rows.slice().reverse(); };
+      var x1 = { id: 'x1', kind: 'expense', date: '2026-12-08', amount: 154.9, tip: 0, merchant: 'magazin a', note: null, account_id: 'a1', category_id: 'c1', to_account_id: null, to_amount: null, deleted_at: null };
       var data = {
         wallet_members: [
           { wallet_id: W, user_id: U1, display_name: 'Ana', role: 'admin', wallets: { id: W, name: 'Familia' } },
@@ -37,7 +42,17 @@
           { id: 'x9', kind: 'income', date: '2026-12-09', amount: 7200, tip: 0, merchant: 'angajator', note: null, account_id: 'a1', to_account_id: null, to_amount: null, category_id: 'c9', transaction_tags: [] },
           { id: 'x1', kind: 'expense', to_account_id: null, to_amount: null, date: '2026-12-08', amount: 145.9, tip: 0, merchant: 'magazin a', note: null, account_id: 'a1', category_id: 'c1', transaction_tags: [] },
           { id: 'x2', kind: 'expense', to_account_id: null, to_amount: null, date: '2026-12-07', amount: 95, tip: 5, merchant: 'livrare', note: 'cina', account_id: 'a1', category_id: 'c1', transaction_tags: [] },
-          { id: 'x3', kind: 'expense', to_account_id: null, to_amount: null, date: '2026-12-05', amount: 145, tip: 0, merchant: 'farmacie', note: null, account_id: 'a2', category_id: 'c2', transaction_tags: [{ tag_id: 't1' }] }]
+          { id: 'x3', kind: 'expense', to_account_id: null, to_amount: null, date: '2026-12-05', amount: 145, tip: 0, merchant: 'farmacie', note: null, account_id: 'a2', category_id: 'c2', transaction_tags: [{ tag_id: 't1' }] }],
+        audit_log: log([
+          A('2026-12-01T08:00:00Z', U1, 'transactions', 'import', null, { count: 7096, snapshots: 238, months: 80 }),
+          A('2026-12-01T09:00:00Z', U1, 'accounts', 'update', { id: 'a4', name: 'Card vechi', active: true }, { id: 'a4', name: 'Card vechi', active: false }),
+          A('2026-12-05T18:00:00Z', U2, 'transactions', 'insert', null, { id: 'x3', kind: 'expense', date: '2026-12-05', amount: 145, tip: 0, merchant: 'farmacie', account_id: 'a2', category_id: 'c2' }),
+          A('2026-12-05T18:00:02Z', U2, 'transaction_tags', 'insert', null, { wallet_id: W, transaction_id: 'x3', tag_id: 't1' }),
+          A('2026-12-08T19:10:00Z', U1, 'transactions', 'insert', null, x1),
+          A('2026-12-08T19:10:01Z', U1, 'transaction_tags', 'insert', null, { wallet_id: W, transaction_id: 'x1', tag_id: 't2' }),
+          A('2026-12-09T07:30:00Z', U2, 'transactions', 'update', x1, Object.assign({}, x1, { amount: 145.9 })),
+          A('2026-12-09T07:30:01Z', U2, 'transaction_tags', 'delete', { wallet_id: W, transaction_id: 'x1', tag_id: 't2' }, null),
+          A('2026-12-09T08:00:00Z', U1, 'wallet_invites', 'insert', null, { id: 'i9', wallet_id: W, email: 'mara@exemplu.ro', display_name: 'Mara' })])
       };
       // ?grup: un grup de prieteni (js/grup.js) in locul portofelului personal
       if (/[?&]grup/.test(location.search)) {
@@ -71,10 +86,47 @@
         };
         data.group_shares = [];
         data.group_entries.forEach(function (e) { e.group_shares.forEach(function (s, i) { data.group_shares.push({ id: e.id + '-' + i, entry_id: e.id, person_id: s.person_id, amount: s.amount, fixed: s.fixed }); }); });
+        // jurnalul grupului: creare, participanti, invitatie, cheltuieli cu parti, o corectura, poze, o stergere, o rambursare
+        var names = { p1: 'Ana', p2: 'Dan', p3: 'Ioana', p4: 'Mihai', p5: 'Radu', p6: 'Sorina', p7: 'Vlad' };
+        var entry = function (id, kind, date, title, amount, paid) { return { id: id, wallet_id: G, kind: kind, date: date, title: title, amount: amount, paid_by: paid, note: null, deleted_at: null }; };
+        var share = function (e, p, v, fixed) { return { id: e + '-' + p, wallet_id: G, entry_id: e, person_id: p, amount: v, fixed: !!fixed }; };
+        var added = function (at, user, e, pairs) {
+          return [A(at, user, 'group_entries', 'insert', null, e)].concat(pairs.map(function (x) { return A(at, user, 'group_shares', 'insert', null, share(e.id, x[0], x[1], x[2])); }));
+        };
+        var ge2 = entry('e2', 'expense', '2026-12-12', 'Cina la cabana', 448, 'p2'), ge2b = Object.assign({}, ge2, { amount: 486.5 });
+        var ge6 = entry('e6', 'expense', '2026-12-13', 'Pizza', 96, 'p2');
+        var newAmounts = { p1: 81.09, p2: 81.09, p3: 40, p4: 81.08, p5: 81.08, p6: 81.08, p7: 41.08 };
+        data.audit_log = log([].concat(
+          [A('2026-12-10T09:00:00Z', U1, 'wallets', 'insert', null, { id: G, name: 'Excursia la munte 2024', kind: 'group' }),
+            A('2026-12-10T09:00:00Z', U1, 'wallet_members', 'insert', null, { wallet_id: G, user_id: U1, display_name: 'Ana', role: 'admin' }),
+            A('2026-12-10T09:00:00Z', U1, 'group_people', 'insert', null, { id: 'p1', wallet_id: G, name: 'Ana', user_id: U1 })],
+          ['p2', 'p3', 'p4', 'p5', 'p6', 'p7'].map(function (p, i) { return A('2026-12-10T09:0' + (i + 1) + ':00Z', U1, 'group_people', 'insert', null, { id: p, wallet_id: G, name: names[p], user_id: null }); }),
+          [A('2026-12-10T09:10:00Z', U1, 'wallet_invites', 'insert', null, { id: 'i1', wallet_id: G, email: 'ioana@exemplu.ro', display_name: 'Ioana', person_id: 'p3' }),
+            A('2026-12-11T20:00:00Z', U2, 'wallet_members', 'insert', null, { wallet_id: G, user_id: U2, display_name: 'Dan', role: 'member' }),
+            A('2026-12-11T20:00:00Z', U2, 'group_people', 'update', { id: 'p2', wallet_id: G, name: 'Dan', user_id: null }, { id: 'p2', wallet_id: G, name: 'Dan', user_id: U2 })],
+          added('2026-12-12T10:00:00Z', U1, entry('e1', 'expense', '2026-12-12', 'Cazare cabana', 1400, 'p1'), P.map(function (p) { return [p, 200]; })),
+          [A('2026-12-12T10:05:00Z', U1, 'group_photos', 'insert', null, { id: 'f1', wallet_id: G, entry_id: 'e1', deleted_at: null }),
+            A('2026-12-12T10:06:00Z', U2, 'group_photos', 'insert', null, { id: 'f2', wallet_id: G, entry_id: 'e1', deleted_at: null })],
+          added('2026-12-12T21:00:00Z', U2, ge2, P.map(function (p) { return [p, 64]; })),
+          [A('2026-12-12T21:30:00Z', U1, 'group_entries', 'update', ge2, ge2b)],
+          P.map(function (p) { return A('2026-12-12T21:30:00Z', U1, 'group_shares', 'update', share('e2', p, 64), share('e2', p, newAmounts[p], p === 'p3' || p === 'p7')); }),
+          [A('2026-12-12T21:31:00Z', U2, 'group_photos', 'insert', null, { id: 'f3', wallet_id: G, entry_id: 'e2', deleted_at: null })],
+          added('2026-12-13T09:00:00Z', U1, entry('e3', 'expense', '2026-12-13', 'Benzina', 320, 'p4'), [['p1', 80], ['p2', 80], ['p4', 80], ['p5', 80]]),
+          added('2026-12-13T10:00:00Z', U2, entry('e4', 'expense', '2026-12-13', 'Skipass', 900, 'p5'), [['p3', 300], ['p5', 300], ['p6', 300]]),
+          added('2026-12-13T22:00:00Z', U2, ge6, [['p2', 48], ['p4', 48]]),
+          [A('2026-12-13T22:05:00Z', U2, 'group_entries', 'update', ge6, Object.assign({}, ge6, { deleted_at: '2026-12-13T22:05:00Z' }))],
+          added('2026-12-14T08:00:00Z', U1, entry('e5', 'transfer', '2026-12-14', 'Rambursare', 150, 'p7'), [['p1', 150]])));
       }
       function query(table) {
-        var q = { then: function (ok) { return Promise.resolve({ data: data[table] || [], error: null }).then(ok); } };
+        var rows = data[table] || [];
+        var q = { then: function (ok) { return Promise.resolve({ data: rows, error: null }).then(ok); } };
         ['select', 'eq', 'gte', 'is', 'in', 'not', 'order', 'limit', 'range', 'insert', 'update', 'delete', 'single'].forEach(function (m) { q[m] = function () { return q; }; });
+        // „Istoric”: doar randurile miscarii si ale copiilor ei (filtrul or= din jurnal.js)
+        q.or = function (s) {
+          var id = /row_id\.eq\.([^,]+)/.exec(s)[1];
+          rows = rows.filter(function (r) { var d = r.new_row || r.old_row || {}; return r.row_id === id || d.entry_id === id || d.transaction_id === id; });
+          return q;
+        };
         return q;
       }
       window.supabase = { createClient: function () {
@@ -110,6 +162,7 @@
   <script src="../js/exportgrup.js"></script>
   <script src="../js/demo.js"></script>
   <script src="../js/charts.js"></script>
+  <script src="../js/jurnal.js"></script>
   <script src="../js/grup.js"></script>
   <script src="../js/portofel.js"></script>
   <script>
@@ -133,6 +186,9 @@
         if (q.has('solduri')) { only('solduri'); }
         if (q.has('grafice')) { document.querySelector('#grafice summary').click(); only('grafice'); }
         if (q.has('poze')) { document.querySelector('#lista button[aria-label^="Pozele pentru Cazare"]').click(); only('cheltuiala'); }
+        // ?grup&jurnal: jurnalul deschis; ?grup&istoric: „Istoric” apasat pe „Cina la cabana”
+        if (q.has('jurnal')) { document.querySelector('#jurnal summary').click(); only('jurnal'); }
+        if (q.has('istoric')) { document.querySelector('#lista button[aria-label^="Istoric: Cina"]').click(); only('jurnal'); }
         // ?grup&exporta: cardul de export deschis si butonul apasat (fisierul nu se salveaza); rezultatul in data-export
         if (q.has('exporta')) {
           HTMLAnchorElement.prototype.click = function () { if (!this.download) return; document.body.setAttribute('data-fisier', this.download); };
@@ -175,6 +231,16 @@
     if (new URLSearchParams(location.search).has('membri')) setTimeout(function () { var s = document.querySelector('#membri summary'); s.click(); document.querySelectorAll('section.card').forEach(function (c) { if (c.id !== 'membri') c.hidden = true; }); }, 400);
     // ?goale: cardul de import cu conturile fara miscari (aici „Card vechi”), restul ascunse
     if (new URLSearchParams(location.search).has('goale')) setTimeout(function () { var s = document.querySelector('#import summary'); s.click(); document.querySelectorAll('section.card').forEach(function (c) { if (c.id !== 'import') c.hidden = true; }); }, 400);
+    // ?jurnal: jurnalul portofelului personal deschis; ?istoric: „Istoric” apasat pe cheltuiala de 145,90 (magazin a)
+    (function () {
+      var q = new URLSearchParams(location.search);
+      if (q.has('grup') || !(q.has('jurnal') || q.has('istoric'))) return;
+      setTimeout(function () {
+        if (q.has('jurnal')) document.querySelector('#jurnal summary').click();
+        else document.querySelector('button[aria-label="Istoric: cheltuiala de 145,90"]').click();
+        document.querySelectorAll('section.card').forEach(function (c) { if (c.id !== 'jurnal' && c.id !== 'portofele') c.hidden = true; });
+      }, 400);
+    })();
     if (new URLSearchParams(location.search).has('export')) setTimeout(function () { var s = document.querySelector('#export summary'); s.click(); document.querySelectorAll('section.card').forEach(function (c) { if (c.id !== 'export') c.hidden = true; }); }, 400);
     if (new URLSearchParams(location.search).has('parola')) setTimeout(function () { document.getElementById('btn-password').click(); }, 400);
     if (new URLSearchParams(location.search).has('import')) {

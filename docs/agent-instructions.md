@@ -30,6 +30,10 @@ vechi / noi, jurnalizare care nu arunca niciodata exceptii), nu cod si nu tema v
 - Cand utilizatorul cere coordonate sau dovezi, citeaza celulele din xlsx (`NI8`, `KR19`) ca sa poata fi verificate
   in dump; nu afirma conventii nedemonstrate.
 
+- Orice fel de portofel (personal, grup si cele noi) are cardul „Jurnal” (`B.jurnal.card` din `app/js/jurnal.js`) si
+  butonul „Istoric” pe randurile listei; un tabel nou primeste trigger de jurnal (`write_audit`) si frazele lui in
+  `jurnal.js` (decis 2026-12-15).
+
 ## Conventii de fisiere
 - `docs/analiza-chelt.md`: se adauga sectiuni datate la final (`## ... (YYYY-MM-DD)`), nu se rescrie istoricul.
 - `docs/intrebari-deschise.md`: cand o intrebare primeste raspuns, se muta in sectiunea „Decise”, cu data.

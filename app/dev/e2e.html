@@ -21,6 +21,7 @@
   <script src="../js/xlsxwrite.js"></script>
   <script src="../js/export.js"></script>
   <script src="../js/exportgrup.js"></script>
+  <script src="../js/jurnal.js"></script>
   <script src="../js/grup.js"></script>
   <script>
     (async function () {
@@ -127,6 +128,17 @@
         must(await db.from('transaction_tags').delete().eq('transaction_id', id1).in('tag_id', [tag.id]), 'scoatere eticheta');
         var links = must(await db.from('transaction_tags').select('tag_id').eq('transaction_id', id1), 'legaturi');
         check('eticheta se poate scoate de pe cheltuiala', links.length === 0, links.length);
+        // jurnalul miscarii („Istoric”): miscarea si etichetele ei, spuse in cuvinte
+        var hist1 = await B.jurnal.load(db, wallet, { id: id1, key: 'transaction_id' }, 50);
+        var tagNames = {}; tagNames[tag.id] = 'Test eticheta';
+        var catNames = {}; cats.forEach(function (c) { catNames[c.id] = c.name; });
+        var NJ = B.jurnal.names({ users: (function () { var u = {}; u[user.id] = 'Test'; return u; })(), categories: catNames, tags: tagNames });
+        B.jurnal.learn(NJ, hist1.rows);
+        var histText = hist1.ops.map(function (o) { var x = B.jurnal.describe(NJ, o); return x.who + ' ' + x.head + ' | ' + x.details.join(' | '); }).reverse().join(' || ');
+        check('jurnal: istoricul miscarii are doar randurile ei (si ale etichetelor ei)', hist1.done && hist1.rows.length >= 4 &&
+          hist1.rows.every(function (r) { return r.row_id === id1 || (r.new_row || r.old_row).transaction_id === id1; }), hist1.rows.length + ' randuri');
+        check('jurnal: istoricul spune adaugarea, eticheta, corectura sumei si scoaterea etichetei',
+          /Test a adaugat cheltuiala/.test(histText) && /a pus eticheta „Test eticheta”/.test(histText) && /suma: 100,00 → 200,00/.test(histText) && /a scos eticheta „Test eticheta”/.test(histText), histText);
         var monthRows = must(await db.from('transactions').select('kind, date, amount, tip, account_id, category_id, transaction_tags (tag_id)')
           .eq('wallet_id', wallet).is('deleted_at', null).eq('kind', 'expense').gte('date', day(0).slice(0, 7) + '-01').limit(5000), 'cheltuielile lunii');
         check('interogarea pentru grafice aduce cheltuielile lunii curente',
@@ -380,6 +392,23 @@
         var pD = must(await db.rpc('save_group_person', { p_wallet: grp, p_person: null, p_name: 'Dana', p_email: null }), 'participant Dana');
         must(await db.rpc('remove_group_person', { p_person: pD }), 'stergere Dana');
         check('grup: un participant nefolosit se poate sterge', must(await db.from('group_people').select('id').eq('id', pD), 'Dana').length === 0);
+
+        // jurnalul grupului: cel mai nou sus; „Istoric” pe cheltuiala cu partile si pozele ei
+        var gj = await B.jurnal.load(db, grp, null, B.jurnal.STEP);
+        var GN = B.jurnal.names({ users: (function () { var u = {}; u[user.id] = 'Test'; return u; })(), currency: 'RON', place: 'grup' });
+        B.jurnal.learn(GN, gj.rows);
+        var gTop = gj.ops.length ? B.jurnal.describe(GN, gj.ops[0]) : null;
+        check('jurnal grup: ultima operatie este sus (stergerea Danei)', !!gTop && gTop.head === 'a sters participantul „Dana”', gTop && gTop.who + ' ' + gTop.head);
+        var gh = await B.jurnal.load(db, grp, { id: ge1, key: 'entry_id' }, 50);
+        B.jurnal.learn(GN, gh.rows);
+        var ghText = gh.ops.map(function (o) { var x = B.jurnal.describe(GN, o); return x.head + ' | ' + x.details.join(' | '); }).reverse().join(' || ');
+        var ghTables = {}; gh.rows.forEach(function (r) { ghTables[r.table_name] = true; });
+        check('jurnal grup: istoricul cheltuielii cuprinde partile si pozele ei, nimic altceva',
+          gh.done && ghTables.group_entries && ghTables.group_shares && ghTables.group_photos &&
+          gh.rows.every(function (r) { return r.row_id === ge1 || (r.new_row || r.old_row).entry_id === ge1; }), Object.keys(ghTables).join(','));
+        check('jurnal grup: adaugare cu parti, corectura cu partea fixata, poze, stergere',
+          /^a adaugat cheltuiala „cina”.*parti: Test 33,34 · Bob 33,33 · Cris 33,33/.test(ghText) && /a corectat cheltuiala „cina”.*Bob 33,33 → 10,00 \(fixata\)/.test(ghText) &&
+          /a pus 2 poze/.test(ghText) && /a scos o poza/.test(ghText) && /a sters cheltuiala „cina”/.test(ghText), ghText);
 
         // exportul grupului in xlsx, citit in pagini mici (ca paginarea sa fie folosita) si scris in fisier
         var gx = await B.groupExport.collect(db, grp, { isAdmin: true, pageSize: 2 });

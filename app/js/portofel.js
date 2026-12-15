@@ -473,7 +473,9 @@
           (t.transaction_tags || []).forEach(function (x) { state.draftTags[x.tag_id] = true; });
           message(''); show(viewMain());
           var card = $('cheltuiala'); if (card) card.scrollIntoView({ block: 'start' });
-        } }, 'Modifica'), el('button', { type: 'button', class: 'danger', 'aria-label': 'Sterge: ' + label, onclick: async function () {
+        } }, 'Modifica'), el('button', { type: 'button', 'aria-label': 'Istoric: ' + label, onclick: function () {
+          showHistory({ id: t.id, key: 'transaction_id', label: '„' + what + (t.merchant ? ', ' + t.merchant : '') + '” din ' + t.date.slice(8) + '.' + t.date.slice(5, 7) + '.' + t.date.slice(0, 4) });
+        } }, 'Istoric'), el('button', { type: 'button', class: 'danger', 'aria-label': 'Sterge: ' + label, onclick: async function () {
           if (!window.confirm('Stergi: ' + label + '?')) return;
           var res = await db.from('transactions').update({ deleted_at: new Date().toISOString() }).eq('id', t.id);
           if (res.error) return message(explain(res.error), true);
@@ -818,7 +820,26 @@
       status));
   }
 
-  function viewMain() { return [walletBar(), state.showPassword ? passwordCard() : null, entryCard(), accountsCard(), chartsCard(), listCard(), membersCard(), exportCard(), importCard()]; }
+  // ---------------------------------------------------------------- jurnal (js/jurnal.js), acelasi in orice fel de portofel
+  function journalCard() {
+    if (!B.jurnal) return null;
+    return B.jurnal.card({ db: db, el: el, walletId: state.wallet.id, place: 'portofel', lookup: function () {
+      var m = function (list, f) { var o = {}; list.forEach(function (x) { o[x.id] = f(x); }); return o; };
+      var users = {};
+      state.members.forEach(function (x) { users[x.user_id] = x.display_name; });
+      return { users: users, accounts: m(state.accounts, function (a) { return { name: a.name, currency: a.currency }; }),
+        categories: m(state.categories, function (c) { return c.name; }), tags: m(state.tags, function (t) { return t.name; }),
+        transactions: m(state.transactions, function (t) { return t; }) };
+    } });
+  }
+  // „Istoric” pe un rand: jurnalul doar pentru acea miscare, deschis si adus in ecran
+  function showHistory(subject) {
+    B.jurnal.focus(state.wallet.id, subject);
+    message(''); render();
+    var card = $('jurnal'); if (card) card.scrollIntoView({ block: 'start' });
+  }
+
+  function viewMain() { return [walletBar(), state.showPassword ? passwordCard() : null, entryCard(), accountsCard(), chartsCard(), listCard(), membersCard(), journalCard(), exportCard(), importCard()]; }
 
   // ---------------------------------------------------------------- date
   async function loadData() {

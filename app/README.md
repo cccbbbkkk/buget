@@ -53,6 +53,7 @@ Daca ceva nu este recunoscut, tabul „Verificari” spune ce lipseste.
 | `js/charts.js` | graficele (SVG, fara biblioteci), folosite si de portofel; culorile sunt variabilele `--s1..--s8` din `css/app.css` |
 | `js/exportgrup.js` | exportul portofelului de grup in .xlsx: cheltuielile cu partea fiecaruia pe coloane, partile, soldurile si „cine cui da”, participantii, lista pozelor, jurnalul |
 | `js/grup.js` | portofelul de grup (cheltuieli impartite cu prietenii): impartirea, soldurile, rambursarile propuse, filtrul „doar ale mele”, sortarea si ecranul lui |
+| `js/jurnal.js` | cardul „Jurnal”, acelasi in orice fel de portofel: randurile din `audit_log` stranse in operatii si spuse in cuvinte, cate 15, cele mai noi sus; „Istoric” pe o miscare |
 | `js/ui.js` | interfata |
 | `dev/selftest.html` | autotest |
 
@@ -76,4 +77,10 @@ aplicatie), cheltuieli platite de unul si impartite egal intre cei bifati (orice
 egal), rambursari, soldul fiecaruia, rambursari propuse, filtrul „doar ale mele” si sortarea listei. Orice membru
 scrie orice cheltuiala; jurnalul tine toate operatiile. Pozele bonurilor (0009) stau in spatiul privat `receipts`, micsorate in
 browser; exportul in xlsx (`js/exportgrup.js`) poate fi facut de orice membru; graficele grupului: a platit / partea fiecaruia, pe zile (sau luni) dupa cine a platit, cele mai mari cheltuieli. Previzualizare: `dev/portofel-preview.html?grup`
-(`&corectez`, `&rambursare`, `&mele`, `&participanti`, `&tastez`, `&poze`, `&grafice`, `&exporta`, `&latime&ingust`).
+(`&corectez`, `&rambursare`, `&mele`, `&participanti`, `&tastez`, `&poze`, `&grafice`, `&exporta`, `&jurnal`, `&istoric`, `&latime&ingust`).
+
+Orice portofel are cardul **Jurnal** (`js/jurnal.js`): cine, cand si ce a schimbat, in cuvinte (de ex. „Dan a corectat
+cheltuiala „Cina”: suma 448,00 → 486,50; parti: ...”), cate 15 operatii, cu „Mai multe”. Randurile scrise in aceeasi
+tranzactie a bazei, si etichetele / partile / pozele puse imediat dupa miscarea lor, sunt o singura operatie. Butonul
+„Istoric” de pe fiecare rand din lista arata doar jurnalul acelei miscari. Adresele de e-mail nu apar. Previzualizare:
+`dev/portofel-preview.html?jurnal`, `?istoric` (si `?grup&jurnal`, `?grup&istoric`).

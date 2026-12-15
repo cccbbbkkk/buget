@@ -170,5 +170,5 @@
     return { blob: blob, fileName: fileName(wallet.name, info.exportedAt), data: data };
   }
 
-  B.exporter = { collect: collect, sheets: sheets, run: run, fileName: fileName, all: all, json: json, yesNo: yesNo };
+  B.exporter = { collect: collect, sheets: sheets, run: run, fileName: fileName, all: all, json: json, yesNo: yesNo, ACCOUNT_TYPE: ACCOUNT_TYPE, SNAPSHOT: SNAPSHOT };
 })(window.Buget = window.Buget || {});

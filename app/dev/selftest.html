@@ -21,6 +21,7 @@
   <script src="../js/xlsxwrite.js"></script>
   <script src="../js/export.js"></script>
   <script src="../js/exportgrup.js"></script>
+  <script src="../js/jurnal.js"></script>
   <script src="../js/grup.js"></script>
   <script src="../js/ui.js"></script>
   <script>
@@ -70,6 +71,84 @@
         if (new URLSearchParams(location.search).has('salveaza')) {
           var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'export-test.xlsx'; document.body.appendChild(a); a.click();
         }
+      }
+      // Jurnalul (js/jurnal.js): randuri ca cele scrise de write_audit -> operatii spuse in cuvinte.
+      async function journalCheck() {
+        var J = B.jurnal, id = 0;
+        var at = function (s) { return new Date(Date.UTC(2026, 11, 15, 10, 0, s)).toISOString(); };
+        var row = function (s, user, table, action, o, n) { return { id: ++id, at: at(s), user_id: user, table_name: table, action: action, row_id: (n || o).id || null, old_row: o, new_row: n }; };
+        var e1 = { id: 'e1', wallet_id: 'g', kind: 'expense', title: 'Cina', date: '2026-12-12', amount: 100, paid_by: 'p1', note: null, deleted_at: null };
+        var e1b = Object.assign({}, e1, { amount: 120 }), e1c = Object.assign({}, e1b, { deleted_at: at(400) });
+        var chron = [
+          row(0, 'u-1', 'wallets', 'insert', null, { id: 'g', name: 'Munte', kind: 'group' }),
+          row(0, 'u-1', 'wallet_members', 'insert', null, { wallet_id: 'g', user_id: 'u-1', display_name: 'Ana', role: 'admin' }),
+          row(0, 'u-1', 'group_people', 'insert', null, { id: 'p1', wallet_id: 'g', name: 'Ana', user_id: 'u-1' }),
+          row(20, 'u-1', 'group_people', 'insert', null, { id: 'p2', wallet_id: 'g', name: 'Dan', user_id: null }),
+          row(40, 'u-1', 'group_entries', 'insert', null, e1),
+          row(40, 'u-1', 'group_shares', 'insert', null, { id: 's1', entry_id: 'e1', person_id: 'p1', amount: 50, fixed: false }),
+          row(40, 'u-1', 'group_shares', 'insert', null, { id: 's2', entry_id: 'e1', person_id: 'p2', amount: 50, fixed: false }),
+          row(100, 'u-2', 'group_entries', 'update', e1, e1b),
+          row(100, 'u-2', 'group_shares', 'update', { id: 's1', entry_id: 'e1', person_id: 'p1', amount: 50, fixed: false }, { id: 's1', entry_id: 'e1', person_id: 'p1', amount: 70, fixed: true }),
+          row(200, 'u-2', 'group_photos', 'insert', null, { id: 'f1', entry_id: 'e1', deleted_at: null }),
+          row(202, 'u-2', 'group_photos', 'insert', null, { id: 'f2', entry_id: 'e1', deleted_at: null }),
+          row(300, 'u-1', 'wallet_invites', 'insert', null, { id: 'i1', wallet_id: 'g', email: 'dan@exemplu.ro', display_name: 'Dan', person_id: 'p2' }),
+          row(400, 'u-1', 'group_entries', 'update', e1b, e1c),
+          // numele de acum (Dan B) se folosesc peste tot, in afara de randul redenumirii
+          row(500, 'u-vechi', 'group_people', 'update', { id: 'p2', name: 'Dan', user_id: null }, { id: 'p2', name: 'Dan B', user_id: null })
+        ];
+        var newest = chron.slice().reverse();
+        var ops = J.group(newest);
+        check('jurnal: randurile aceleiasi operatii se strang (8 operatii din 14 randuri)', ops.length === 8, ops.length + ': ' + ops.map(function (o) { return o.rows.length; }).join(','));
+        var N = J.names({ users: { 'u-2': 'Dan' }, currency: 'RON', place: 'grup' });
+        J.learn(N, newest);
+        var d = ops.map(function (o) { return J.describe(N, o); }).reverse(); // in ordinea in care s-au intamplat
+        var line = function (x) { return x.who + ' ' + x.head + (x.details.length ? ' | ' + x.details.join(' | ') : ''); };
+        check('jurnal: crearea grupului', line(d[0]) === 'Ana a creat grupul „Munte” | a intrat in grup ca administrator | a adaugat participantul „Ana”', line(d[0]));
+        check('jurnal: cheltuiala noua cu partile ei', line(d[2]) === 'Ana a adaugat cheltuiala „Cina” din 12.12.2026 | a platit Ana, 100,00 RON | parti: Ana 50,00 · Dan B 50,00', line(d[2]));
+        check('jurnal: corectura altcuiva: suma si partea fixata', line(d[3]) === 'Dan a corectat cheltuiala „Cina” din 12.12.2026 | suma: 100,00 → 120,00 | parti: Ana 50,00 → 70,00 (fixata)', line(d[3]));
+        check('jurnal: doua poze la cateva secunde = o operatie', line(d[4]) === 'Dan a pus 2 poze la cheltuiala „Cina” din 12.12.2026', line(d[4]));
+        check('jurnal: invitatia fara adresa de e-mail', line(d[5]) === 'Ana a trimis o invitatie: „Dan”' && d.every(function (x) { return line(x).indexOf('@') < 0; }), line(d[5]));
+        check('jurnal: stergerea logica', line(d[6]) === 'Ana a sters cheltuiala „Cina” din 12.12.2026', line(d[6]));
+        check('jurnal: fost membru, redenumire', line(d[7]) === 'Un fost membru a redenumit participantul „Dan” in „Dan B”', line(d[7]));
+        check('jurnal: data si ora', /^\d\d\.\d\d\.2026, \d\d:\d\d$/.test(d[0].when), d[0].when);
+
+        // doua salvari ale aceleiasi cheltuieli la 3 secunde raman doua operatii
+        var e2 = { id: 'e2', kind: 'expense', title: 'Taxi', date: '2026-12-12', amount: 60, paid_by: 'p1', deleted_at: null }, e2b = Object.assign({}, e2, { amount: 80 });
+        var quick = J.group([row(600, 'u-1', 'group_entries', 'insert', null, e2), row(600, 'u-1', 'group_shares', 'insert', null, { id: 's9', entry_id: 'e2', person_id: 'p1', amount: 60 }),
+          row(603, 'u-1', 'group_entries', 'update', e2, e2b), row(603, 'u-1', 'group_shares', 'update', { id: 's9', entry_id: 'e2', person_id: 'p1', amount: 60 }, { id: 's9', entry_id: 'e2', person_id: 'p1', amount: 80 })].reverse());
+        check('jurnal: doua salvari apropiate ale aceleiasi cheltuieli raman separate', quick.length === 2 && quick[0].rows.length === 2 && quick[1].rows.length === 2,
+          quick.map(function (o) { return o.rows.length; }).join(','));
+
+        // portofelul personal: miscarea si etichetele ei (salvate separat), importul, un cont sters
+        var tx = { id: 'x1', wallet_id: 'w', kind: 'expense', date: '2026-02-03', amount: 45.5, tip: 0, account_id: 'a1', to_account_id: null, to_amount: null, category_id: 'c1', merchant: 'magazin', note: null, deleted_at: null };
+        var tx2 = Object.assign({}, tx, { amount: 40, category_id: 'c2' });
+        var pchron = [
+          row(1000, 'u-1', 'transactions', 'import', null, { count: 7096, snapshots: 238, months: 80 }),
+          row(1100, 'u-1', 'transactions', 'insert', null, tx),
+          row(1101, 'u-1', 'transaction_tags', 'insert', null, { wallet_id: 'w', transaction_id: 'x1', tag_id: 't1' }),
+          row(1200, 'u-1', 'transactions', 'update', tx, tx2),
+          row(1201, 'u-1', 'transaction_tags', 'delete', { wallet_id: 'w', transaction_id: 'x1', tag_id: 't1' }, null),
+          row(1300, 'u-1', 'accounts', 'update', { id: 'a9', name: 'Card vechi', deleted_at: null }, { id: 'a9', name: 'Card vechi', deleted_at: at(1300) })
+        ];
+        var pops = J.group(pchron.slice().reverse());
+        var P = J.names({ users: { 'u-1': 'Ana' }, accounts: { a1: { name: 'Card', currency: 'RON' } }, categories: { c1: 'Hrana', c2: 'Casa' }, tags: { t1: 'vacanta' } });
+        J.learn(P, pchron);
+        var pd = pops.map(function (o) { return line(J.describe(P, o)); }).reverse();
+        check('jurnal: importul pe un rand', pd[0] === 'Ana a importat 7096 miscari si 238 constatari lunare | 80 luni', pd[0]);
+        check('jurnal: miscarea si eticheta ei = o operatie', pd[1] === 'Ana a adaugat cheltuiala „Hrana, magazin” din 03.02.2026 | suma: 45,50 RON, contul „Card” | a pus eticheta „vacanta”', pd[1]);
+        check('jurnal: corectura cu categoria in clar si eticheta scoasa', pd[2] === 'Ana a corectat cheltuiala „Hrana, magazin” din 03.02.2026 | suma: 45,50 → 40,00 | categoria: Hrana → Casa | a scos eticheta „vacanta”', pd[2]);
+        check('jurnal: cont sters, cu numele din jurnal', pd[3] === 'Ana a sters contul „Card vechi”', pd[3]);
+
+        // citirea pe pagini: o operatie de 101 randuri, taiata de pagina de 100, ajunge intreaga
+        var big = [];
+        for (var i = 0; i < 101; i++) big.push({ id: 1000 - i, at: at(2000), user_id: 'u-1', table_name: 'accounts', action: 'delete', row_id: 'a' + i, old_row: { id: 'a' + i, name: 'c' + i }, new_row: null });
+        big.push({ id: 5, at: at(1000), user_id: 'u-1', table_name: 'tags', action: 'insert', row_id: 't9', old_row: null, new_row: { id: 't9', name: 'x' } });
+        var reads = 0, fake = { from: function () { var qy = { select: function () { return qy; }, eq: function () { return qy; }, or: function () { return qy; }, order: function () { return qy; },
+          range: function (a, b) { reads++; return Promise.resolve({ data: big.slice(a, b + 1), error: null }); } }; return qy; } };
+        var got = await J.load(fake, 'w', null, 1);
+        check('jurnal: o operatie taiata intre doua pagini se citeste intreaga', got.done && got.ops.length === 2 && got.ops[0].rows.length === 101 && reads === 2, got.ops.length + ' / ' + (got.ops[0] && got.ops[0].rows.length) + ' / ' + reads);
+        var few = await J.load(fake, 'w', null, 0);
+        check('jurnal: fara sfarsit de jurnal, ultima operatie (poate incompleta) nu se arata', !few.done && few.ops.length === 0, few.ops.length);
       }
       // Exportul grupului: un grup fictiv trece prin foi si prin scriitorul xlsx, apoi se citeste inapoi.
       async function groupExportCheck() {
@@ -380,6 +459,7 @@
         check('import: randurile de venit se unesc pe nume, fara zile si sume', groups.join('|') === 'ion|ion|cash|lichid depo ron|depo ron|retururi|retururi|cc eur|bonuri ana', groups.join('|'));
         await exportCheck();
         await groupExportCheck();
+        await journalCheck();
         groupCheck();
         await photoCheck();
         bridgeCheck('demo', demo, importCheck('demo', demo));

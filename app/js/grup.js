@@ -527,6 +527,11 @@
                 g.editing = e.id; message(''); render();
                 var c = document.getElementById('cheltuiala'); if (c) c.scrollIntoView({ block: 'start' });
               } }, 'Modifica'),
+              el('button', { type: 'button', 'aria-label': 'Istoric: ' + label, onclick: function () {
+                B.jurnal.focus(state.wallet.id, { id: e.id, key: 'entry_id', label: (isTransfer ? 'rambursarea „' + n[e.paid_by] + ' → ' + (e.group_shares[0] ? n[e.group_shares[0].person_id] : '?') : '„' + e.title) + '” din ' + dayText(e.date) });
+                message(''); render();
+                var c = document.getElementById('jurnal'); if (c) c.scrollIntoView({ block: 'start' });
+              } }, 'Istoric'),
               el('button', { type: 'button', class: 'danger', 'aria-label': 'Sterge: ' + label, onclick: function () {
                 if (!window.confirm('Stergi „' + label + '”? Ramane in jurnal, dar nu mai intra in solduri.')) return;
                 if (g.editing === e.id) g.editing = null;
@@ -673,6 +678,21 @@
         status));
     }
 
+    // ---------------------------------------------------------------- jurnal (js/jurnal.js), acelasi in orice fel de portofel
+    function journalCard() {
+      if (!B.jurnal) return null;
+      return B.jurnal.card({ db: db, el: el, walletId: state.wallet.id, place: 'grup', lookup: function () {
+        var users = {}, people = {}, entries = {}, to = {};
+        g.members.forEach(function (m) { users[m.user_id] = m.display_name; });
+        g.people.forEach(function (p) { people[p.id] = p.name; if (p.user_id) users[p.user_id] = p.name; });
+        g.entries.forEach(function (e) {
+          entries[e.id] = { id: e.id, title: e.title, date: e.date, kind: e.kind, paid_by: e.paid_by };
+          if (e.kind === 'transfer' && e.group_shares[0]) to[e.id] = e.group_shares[0].person_id;
+        });
+        return { users: users, people: people, entries: entries, to: to, currency: cur() };
+      } });
+    }
+
     function dangerCard() {
       if (!isAdmin()) return null;
       return el('section', { class: 'card', id: 'sterge-grup' }, el('details', null,
@@ -748,7 +768,7 @@
     }
 
     function view() {
-      return [ctx.walletBar(), state.showPassword ? ctx.passwordCard() : null, summaryCard(), entryCard(), listCard(), balanceCard(), chartsCard(), peopleCard(), exportCard(), dangerCard()];
+      return [ctx.walletBar(), state.showPassword ? ctx.passwordCard() : null, summaryCard(), entryCard(), listCard(), balanceCard(), chartsCard(), peopleCard(), journalCard(), exportCard(), dangerCard()];
     }
 
     return { load: load, view: view, reset: reset };
