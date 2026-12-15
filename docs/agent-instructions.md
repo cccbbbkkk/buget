@@ -1,12 +1,17 @@
 # Instructiuni de lucru (copia canonica, independenta de unealta)
 
-Fisier citit la inceputul oricarei sesiuni, impreuna cu `docs/intrebari-deschise.md`. `CLAUDE.md` din radacina este
-doar un pointer spre acest fisier.
+Fisier citit la inceputul oricarei sesiuni, impreuna cu `D:\work\ses\buget\work\intrebari-deschise.md`.
+`CLAUDE.md` din radacina este doar un pointer spre acest fisier.
+
+**Documentele de lucru nu sunt in acest repo** (repo-ul e public). Din 2026-12-15 stau in `D:\work\ses\buget\`, un
+repo git **privat**, separat: jurnalele de sesiune si `prompturi.md` in radacina lui, iar in `work\` documentele
+`intrebari-deschise.md`, `cerinte.md`, `analiza-chelt.md` si `model-domeniu.md`. Le citesti si le scrii acolo, cu caile
+complete; din acest repo nu se leaga spre ele. Commit-urile in repo-ul privat le face tot utilizatorul.
 
 ## Ce este proiectul
 Aplicatie de buget personal / familial care inlocuieste `chelt.xlsx` (tinut manual din ian 2019). Detalii:
-`README.md` (stare, structura), `docs/cerinte.md` (cerinte numerotate), `docs/analiza-chelt.md` (sursa decodata),
-`docs/model-domeniu.md` (model v0.1). Proiectul este **independent**: dintr-o aplicatie anterioara s-au
+`README.md` (stare, structura) si, in documentele de lucru, `cerinte.md` (cerinte numerotate), `analiza-chelt.md`
+(sursa decodata), `model-domeniu.md` (modelul de domeniu). Proiectul este **independent**: dintr-o aplicatie anterioara s-au
 preluat doar principiile de autentificare si audit (o singura politica de acces, jurnal cine / cand / ce cu valori
 vechi / noi, jurnalizare care nu arunca niciodata exceptii), nu cod si nu tema vizuala.
 
@@ -16,29 +21,28 @@ vechi / noi, jurnalizare care nu arunca niciodata exceptii), nu cod si nu tema v
   in fisiere comise, pentru ca repo-ul poate deveni public (GitHub Pages). Exemplele din documentatie folosesc valori
   din xlsx doar cat e nevoie pentru a explica o conventie.
 - **Substituenti in loc de sume sensibile (regula din 2026-11-27).** Veniturile, soldurile si averea nu se scriu in
-  clar in documente: se folosesc nume explicite intre `<>` (`<salariu_lup>`, `<salariu_scuf>`, `<prima_lup>`,
+  clar in documente: se folosesc nume explicite intre `<>` (`<salariu_A>`, `<salariu_B>`, `<prima_A>`,
   `<sold_cont>`; `<v>` pentru o suma oarecare) plus coordonata celulei (`IT94`), ca valoarea reala sa poata fi
   verificata in dump-ul din `data/private/`. Regula priveste documentele; codul nu contine oricum date.
 - **Intai modelul, datele la final.** Lista reala a conturilor, depozitelor si bancilor se introduce la sfarsit, in
   aplicatie, nu in documente.
 - Documentele si interfata sunt in **romana**; codul si identificatorii tehnici in engleza.
-- Nu repropune stack-ul decat daca utilizatorul cere; deciziile si alternativele sunt in `docs/intrebari-deschise.md`.
+- Nu repropune stack-ul decat daca utilizatorul cere; deciziile si alternativele sunt in `intrebari-deschise.md`.
 - Pune intrebarile **cu propunerea implicita** langa fiecare, grupate dupa momentul in care e nevoie de raspuns
   (acum pentru model / inainte de schelet / la import), ca utilizatorul sa poata raspunde doar cu „ok”.
 - Utilizatorul raspunde in reprize, uneori la saptamani distanta: consemneaza fiecare raspuns imediat in documentul
   potrivit (analiza, cerinte, intrebari) ca sa nu depinda de contextul conversatiei.
 - Cand utilizatorul cere coordonate sau dovezi, citeaza celulele din xlsx (`NI8`, `KR19`) ca sa poata fi verificate
   in dump; nu afirma conventii nedemonstrate.
-
 - Orice fel de portofel (personal, grup si cele noi) are cardul „Jurnal” (`B.jurnal.card` din `app/js/jurnal.js`) si
   butonul „Istoric” pe randurile listei; un tabel nou primeste trigger de jurnal (`write_audit`) si frazele lui in
   `jurnal.js` (decis 2026-12-15).
 
-## Conventii de fisiere
-- `docs/analiza-chelt.md`: se adauga sectiuni datate la final (`## ... (YYYY-MM-DD)`), nu se rescrie istoricul.
-- `docs/intrebari-deschise.md`: cand o intrebare primeste raspuns, se muta in sectiunea „Decise”, cu data.
-- `docs/model-domeniu.md`: versionat in antet (v0.1, v0.2 ...), cu lista schimbarilor.
-- `docs/cerinte.md`: cerinte numerotate pe litere (A1, B2 ...), cu starea decis / propus / deschis.
+## Conventii de fisiere (documentele de lucru, in `D:\work\ses\buget\work\`)
+- `analiza-chelt.md`: se adauga sectiuni datate la final (`## ... (YYYY-MM-DD)`), nu se rescrie istoricul.
+- `intrebari-deschise.md`: cand o intrebare primeste raspuns, se muta in sectiunea „Decise”, cu data.
+- `model-domeniu.md`: versionat in antet (v0.1, v0.2 ...), cu lista schimbarilor.
+- `cerinte.md`: cerinte numerotate pe litere (A1, B2 ...), cu starea decis / propus / deschis.
 
 ## Unelte locale
 Masina nu are Python (stub Windows Store), node, LibreOffice sau Java modern. Xlsx-ul se citeste cu
@@ -62,7 +66,7 @@ cauze, Ramas de facut, Input pentru sesiunea urmatoare. Promptul de reluare se a
 `D:\work\ses\buget\prompturi.md` (cel mai nou sus). Din repo se pot lega doar fisierele din repo, nu jurnalele.
 
 ## Reluarea unei sesiuni
-Deschide cu: „Citeste `docs/agent-instructions.md` si `docs/intrebari-deschise.md`, apoi continua de la [task].”
+Deschide cu: „Citeste `docs/agent-instructions.md` si `D:\work\ses\buget\work\intrebari-deschise.md`, apoi continua de la [task].”
 In promptul de reluare include:
 1. problema / etapa exacta la care s-a ramas;
 2. ultimul document actualizat si ce s-a schimbat in el;

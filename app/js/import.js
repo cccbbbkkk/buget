@@ -2,7 +2,7 @@
 //   plan(d)    : setul de date citit de chelt.js -> lista de miscari (cheltuieli, venituri, transferuri); nu atinge baza.
 //   run(...)   : scrie miscarile in baza, in transe, marcate `source = 'import'` si cu celula de origine.
 //   remove(...): sterge tot ce a venit din import, ca importul sa poata fi reluat de la zero.
-// Reguli (hotarate pe 2026-12-09, vezi docs/intrebari-deschise.md):
+// Reguli (hotarate pe 2026-12-09, vezi intrebari-deschise.md din documentele de lucru):
 //   - fiecare termen din formula unui rand devine o miscare; bacsisul se lipeste de comanda dinaintea lui;
 //   - ziua se ia din eticheta cand numarul de zile se potriveste cu numarul de plati, altfel este 13;
 //   - contul vine din prescurtarea din eticheta (rf, cc, bm...); fara prescurtare -> contul „Neatribuit (import)”;

@@ -8,7 +8,7 @@
   var ROLE_NAMES = { 'ce': 'ce', 'valoare': 'valoare', 'yn': 'yn', 'cheltuit': 'cheltuit', 't/cat': 'tcat' };
   // Categorii care in aplicatie nu sunt cheltuieli, ci transferuri / imprumuturi (cerinta C3).
   var TRANSFER_CATEGORIES = ['datorii'];
-  // Coduri de sursa a platii din eticheta (legenda din docs/analiza-chelt.md).
+  // Coduri de sursa a platii din eticheta (legenda in documentele de lucru, analiza-chelt.md).
   var SOURCE_CODES = {
     bm: 'bonuri de masa', b: 'bonuri de masa', rf: 'Raiffeisen', cc: 'card de credit', r: 'Revolut', rl: 'Revolut (lup)',
     lr: 'Revolut (lup)', sr: 'Revolut (scuf)', si: 'ING (scuf)', s: 'scuf', li: 'Libra'

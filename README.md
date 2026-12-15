@@ -9,19 +9,16 @@ avere in EUR, etichete multiple pe cheltuiala.
 Exista o **prima versiune** in `app/`: o pagina care citeste fisierul xlsx direct in browser si arata analiza lui
 (luni, categorii, comercianti, venituri, solduri, verificari). Se deschide cu dublu-click pe `app/index.html`; are si
 date demonstrative fictive. Nu are inca baza de date, login sau introducere de cheltuieli: vezi `app/README.md`.
-Analiza xlsx-ului (`docs/analiza-chelt.md`), cerintele (`docs/cerinte.md`) si modelul de domeniu v0.1
-(`docs/model-domeniu.md`) raman baza pentru pasii urmatori; ce e de decis este in `docs/intrebari-deschise.md`.
+Analiza xlsx-ului, cerintele, modelul de domeniu si deciziile sunt documente de lucru private, in afara acestui repo
+(vezi mai jos).
 
 ## Unde sunt lucrurile
 | Cale | Rol |
 |---|---|
-| `app/` | prima versiune a aplicatiei: analiza datelor incarcate, fara server (`app/README.md`) |
+| `app/` | aplicatia: analiza foii xlsx si portofelul pe Supabase (`app/README.md`) |
 | `docs/agent-instructions.md` | cum se lucreaza in acest repo (reguli, conventii, reluarea unei sesiuni) |
-| `docs/cerinte.md` | cerintele consolidate din discutii, numerotate |
-| `docs/analiza-chelt.md` | analiza xlsx-ului sursa: structura, conventii, legenda codurilor, raspunsuri |
-| `docs/model-domeniu.md` | modelul de domeniu v0.1 (entitati, campuri, maparea xlsx -> model) |
-| `docs/intrebari-deschise.md` | ce mai e de decis, fiecare cu propunerea implicita |
-| `D:\work\ses\buget\` | in afara repo-ului, nepublicate: jurnalele de sesiune (`sesiune-<yymmddHHMM>.md`) si `prompturi.md` |
+| `supabase/migrations/` | schema bazei si regulile de acces, cate un fisier numerotat |
+| `D:\work\ses\buget\` | repo **privat**, separat, nepublicat: jurnalele de sesiune, `prompturi.md` si, in `work\`, documentele de lucru (decizii, cerinte, analiza xlsx-ului, modelul de domeniu) |
 | `data/private/` | date personale: xlsx-ul si dump-urile lui. **Ignorat de git, nu se comite niciodata.** |
 | `tools/xlsx-dump/` | parser PowerShell pentru xlsx (fara Excel / Python / node) + interogari awk |
 
