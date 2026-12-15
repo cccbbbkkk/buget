@@ -23,6 +23,7 @@
   <script src="../js/exportgrup.js"></script>
   <script src="../js/jurnal.js"></script>
   <script src="../js/grup.js"></script>
+  <script src="../js/pontaj.js"></script>
   <script>
     (async function () {
       var log = [], failed = 0;
@@ -57,12 +58,13 @@
         var leftovers = must(await db.from('wallet_members').select('wallet_id, role, wallets (id, name, kind)').eq('user_id', user.id), 'membri (0007 rulat?)');
         for (var li = 0; li < leftovers.length; li++) {
           var lw = leftovers[li].wallets;
+          if (lw.kind === 'time' && /^test pontaj /.test(lw.name) && leftovers[li].role === 'admin') must(await db.rpc('delete_time_wallet', { p_wallet: lw.id }), 'curatenie pontaj vechi');
           if (lw.kind === 'group' && /^test grup /.test(lw.name) && leftovers[li].role === 'admin') {
             await B.grup.removeGroupFiles(db, lw.id);
             must(await db.rpc('delete_group', { p_wallet: lw.id }), 'curatenie grup vechi');
           }
         }
-        var personal = function (rows) { return rows.filter(function (m) { return m.wallets && m.wallets.kind !== 'group'; }); };
+        var personal = function (rows) { return rows.filter(function (m) { return m.wallets && (m.wallets.kind || 'personal') === 'personal'; }); };
         var mine = personal(must(await db.from('wallet_members').select('wallet_id, display_name, role, wallets (id, name, kind)').eq('user_id', user.id), 'membri'));
         if (!mine.length) {
           must(await db.rpc('create_wallet', { p_name: 'test', p_display_name: 'Test' }), 'create_wallet');
@@ -482,6 +484,105 @@
         check('grup: stergerea grupului scoate tot ce contine', must(await db.from('group_people').select('id').eq('wallet_id', grp), 'dupa stergere').length === 0 &&
           must(await db.from('wallets').select('id').eq('id', grp), 'portofel sters').length === 0);
 
+        // 13c. portofelul de timp (0010): configurari cu istoric, un pontaj pe zi, corecturi, refuzuri, jurnal, al doilea membru
+        var tw = await db.rpc('create_time_wallet', { p_name: 'test pontaj ' + stamp, p_display_name: 'Test', p_currency: 'RON', p_day_minutes: 240, p_hourly_rate: 50, p_start_time: '10:00' });
+        if (tw.error) {
+          check('pontaj: portofelul de timp se creeaza (supabase/migrations/0010_pontaj.sql rulat?)', false, tw.error.message);
+        } else {
+          var tWallet = tw.data, P = B.pontaj;
+          made.time = tWallet;
+          var tDays = async function (client) { return must(await (client || db).from('time_days').select('id, date, kind, minutes, start_time, end_time, off_reason, note, created_by, updated_by, deleted_at').eq('wallet_id', tWallet).order('date'), 'zile'); };
+          var tSettings = async function () { return must(await db.from('time_settings').select('id, valid_from, day_minutes, hourly_rate, overtime_percent, start_time').eq('wallet_id', tWallet).order('valid_from'), 'configurari'); };
+          var tAudit = async function () { return (await db.from('audit_log').select('id', { count: 'exact', head: true }).eq('wallet_id', tWallet)).count; };
+          var tsave = function (client, id, date, kind, minutes, extra) {
+            return client.rpc('save_time_day', Object.assign({ p_wallet: tWallet, p_id: id, p_date: date, p_kind: kind, p_minutes: minutes, p_start: null, p_end: null, p_off_reason: null, p_note: null }, extra || {}));
+          };
+          var tKind = must(await db.from('wallets').select('kind, base_currency').eq('id', tWallet), 'portofel de timp');
+          var set0 = await tSettings();
+          check('pontaj: portofel de fel „time”, cu prima configurare (norma 4:00, tarif 50, spor 100%, de la 10:00)', tKind.length === 1 && tKind[0].kind === 'time' && set0.length === 1 &&
+            set0[0].day_minutes === 240 && Number(set0[0].hourly_rate) === 50 && Number(set0[0].overtime_percent) === 100 && P.hhmm(set0[0].start_time) === '10:00', JSON.stringify(set0));
+          check('pontaj: portofelul de timp nu apare intre cele personale', personal(must(await db.from('wallet_members').select('wallet_id, wallets (id, name, kind)').eq('user_id', user.id), 'membri')).length === 1);
+
+          var td1 = crypto.randomUUID(), td2 = crypto.randomUUID();
+          must(await tsave(db, td1, day(-3), 'work', 240, { p_start: '10:00', p_end: '14:00' }), 'pontare');
+          var tDup = await tsave(db, crypto.randomUUID(), day(-3), 'work', 60);
+          check('pontaj: al doilea pontaj in aceeasi zi este refuzat', !!tDup.error && /deja pontata/.test(tDup.error.message), tDup.error && tDup.error.message);
+          var tZero = await tsave(db, crypto.randomUUID(), day(-2), 'work', 0), tHuge = await tsave(db, crypto.randomUUID(), day(-2), 'work', 1500);
+          check('pontaj: timpul 0 sau peste 24 de ore este refuzat', !!tZero.error && !!tHuge.error);
+          var tNoReason = await tsave(db, crypto.randomUUID(), day(-2), 'off', null);
+          check('pontaj: zi libera fara motiv este refuzata', !!tNoReason.error, tNoReason.error && tNoReason.error.message);
+          var tDirect = await db.from('time_days').insert({ wallet_id: tWallet, date: day(-1), kind: 'work', minutes: 60 });
+          check('pontaj: scrierea directa a unei zile este refuzata', !!tDirect.error, tDirect.error && tDirect.error.code);
+          await db.from('time_days').update({ minutes: 999 }).eq('id', td1);
+          var tDirectSet = await db.from('time_settings').insert({ wallet_id: tWallet, valid_from: day(10), day_minutes: 60 });
+          check('pontaj: nici ziua, nici configurarea nu se pot schimba direct', (await tDays())[0].minutes === 240 && !!tDirectSet.error, tDirectSet.error && tDirectSet.error.code);
+
+          must(await tsave(db, td1, day(-3), 'work', 200, { p_start: '10:00', p_end: '13:20', p_note: '  mai putin  ' }), 'corectura');
+          var tRow = (await tDays())[0];
+          check('pontaj: corectura (3:20, pana la 13:20, nota curatata, „modificat de”)', tRow.minutes === 200 && P.hhmm(tRow.end_time) === '13:20' && tRow.note === 'mai putin' && tRow.updated_by === user.id, JSON.stringify(tRow));
+          var tAuditBefore = await tAudit();
+          must(await tsave(db, td1, day(-3), 'work', 200, { p_start: '10:00', p_end: '13:20', p_note: 'mai putin' }), 'salvare fara schimbari');
+          check('pontaj: o salvare fara schimbari nu scrie nimic in jurnal', (await tAudit()) === tAuditBefore, tAuditBefore);
+          must(await tsave(db, td2, day(-2), 'off', 77, { p_off_reason: 'leave', p_start: '10:00' }), 'zi libera');
+          var tOff = (await tDays()).filter(function (d) { return d.id === td2; })[0];
+          check('pontaj: ziua libera nu are ore si nici interval', !!tOff && tOff.kind === 'off' && tOff.minutes === 0 && tOff.off_reason === 'leave' && tOff.start_time === null, JSON.stringify(tOff));
+
+          // configurari: perioada noua, refuzuri, perioada unei zile, stergere
+          var tSet2 = must(await db.rpc('save_time_settings', { p_wallet: tWallet, p_id: null, p_valid_from: day(5), p_day_minutes: 360, p_hourly_rate: 60, p_overtime_percent: 150, p_start_time: '09:00' }), 'perioada noua');
+          var tSetDup = await db.rpc('save_time_settings', { p_wallet: tWallet, p_id: null, p_valid_from: day(5), p_day_minutes: 300, p_hourly_rate: null, p_overtime_percent: 100, p_start_time: null });
+          var tSetLow = await db.rpc('save_time_settings', { p_wallet: tWallet, p_id: null, p_valid_from: day(8), p_day_minutes: 300, p_hourly_rate: null, p_overtime_percent: 50, p_start_time: null });
+          check('pontaj: doua perioade cu aceeasi data sau spor sub 100% sunt refuzate', !!tSetDup.error && !!tSetLow.error, (tSetDup.error && tSetDup.error.message) + ' / ' + (tSetLow.error && tSetLow.error.message));
+          var set2 = await tSettings();
+          check('pontaj: ziua veche ramane pe norma veche, cele de dupa data noua trec pe cea noua', set2.length === 2 && P.settingsFor(set2, day(-3)).day_minutes === 240 &&
+            P.settingsFor(set2, day(6)).day_minutes === 360 && Number(P.settingsFor(set2, day(6)).overtime_percent) === 150, JSON.stringify(set2));
+          var tView = P.monthView((await tDays()).filter(function (d) { return !d.deleted_at; }), set2, day(-3).slice(0, 7), day(0));
+          var tCalc = tView.rows.filter(function (r) { return r.date === day(-3); })[0];
+          check('pontaj: calculul zilei din datele bazei (lipsa 0:40 intr-o zi lucratoare, tot timpul suplimentar altfel)', !!tCalc && tCalc.calc.diff === (tCalc.info.working ? -40 : 200), tCalc && tCalc.calc.diff);
+          must(await db.rpc('delete_time_settings', { p_id: tSet2 }), 'stergere perioada');
+          var tLast = await db.rpc('delete_time_settings', { p_id: set0[0].id });
+          check('pontaj: o perioada se sterge, ultima ramasa nu', (await tSettings()).length === 1 && !!tLast.error, tLast.error && tLast.error.message);
+
+          // stergere logica si jurnal
+          must(await db.rpc('delete_time_day', { p_id: td2 }), 'stergere zi');
+          var tAfterDel = await tDays();
+          var td3 = crypto.randomUUID();
+          must(await tsave(db, td3, day(-2), 'work', 300), 'pontare dupa stergere');
+          check('pontaj: stergere logica, iar ziua se poate ponta din nou', tAfterDel.filter(function (d) { return d.id === td2; })[0].deleted_at !== null && (await tDays()).filter(function (d) { return d.date === day(-2) && !d.deleted_at; }).length === 1);
+          var tHist = await B.jurnal.load(db, tWallet, { id: td1, key: 'id' }, 15);
+          var tN = B.jurnal.names({ users: {} });
+          tN.users[user.id] = 'Test';
+          var tLines = tHist.ops.map(function (o) { var x = B.jurnal.describe(tN, o); return x.who + ' ' + x.head + ' | ' + x.details.join(' | '); });
+          check('pontaj: istoricul unei zile (pontarea si corectura, cea mai noua sus)', tLines.length === 2 && /^Test a corectat pontajul din /.test(tLines[0]) && /timpul: 4:00 → 3:20/.test(tLines[0]) &&
+            /^Test a pontat ziua de /.test(tLines[1]) && /timp: 4:00, interval 10:00 – 14:00/.test(tLines[1]), tLines.join(' // '));
+
+          if (params.get('email2')) {
+            var tu = (await db2.auth.getUser()).data.user;
+            if (!tu) { var lt = await db2.auth.signInWithPassword({ email: params.get('email2'), password: params.get('password2') }); if (lt.error) throw new Error('login cont 2: ' + lt.error.message); tu = lt.data.user; }
+            var tStranger = await tsave(db2, crypto.randomUUID(), day(-1), 'work', 60);
+            check('pontaj: contul 2 nu vede si nu ponteaza inainte de invitatie', (await tDays(db2)).length === 0 && !!tStranger.error, tStranger.error && tStranger.error.message);
+            must(await db.rpc('invite_member', { p_wallet: tWallet, p_email: params.get('email2'), p_display_name: 'Invitat' }), 'invitatie pontaj');
+            check('pontaj: contul 2 primeste invitatia', must(await db2.rpc('accept_invites'), 'accept pontaj') >= 1);
+            must(await tsave(db2, td1, day(-3), 'work', 210, { p_start: '10:00', p_end: '13:30' }), 'corectura de contul 2');
+            var tRow2 = (await tDays(db2)).filter(function (d) { return d.id === td1; })[0];
+            check('pontaj: membrul corecteaza pontajul facut de celalalt („modificat de” = el, „adaugat de” ramane)', !!tRow2 && tRow2.minutes === 210 && tRow2.updated_by === tu.id && tRow2.created_by === user.id, JSON.stringify(tRow2));
+            var tDup2 = await tsave(db2, crypto.randomUUID(), day(-3), 'work', 30);
+            check('pontaj: nici membrul nu poate adauga un al doilea pontaj in aceeasi zi', !!tDup2.error);
+            must(await db2.rpc('delete_time_day', { p_id: td3 }), 'stergere de contul 2');
+            var tSetGuest = await db2.rpc('save_time_settings', { p_wallet: tWallet, p_id: null, p_valid_from: day(20), p_day_minutes: 60, p_hourly_rate: null, p_overtime_percent: 100, p_start_time: null });
+            var tDelGuest = await db2.rpc('delete_time_wallet', { p_wallet: tWallet });
+            check('pontaj: membrul sterge o zi, dar nu schimba configurarea si nu sterge portofelul', !!tSetGuest.error && !!tDelGuest.error &&
+              (await tDays()).filter(function (d) { return d.id === td3; })[0].deleted_at !== null, (tSetGuest.error && tSetGuest.error.message) + ' / ' + (tDelGuest.error && tDelGuest.error.message));
+            must(await db.rpc('remove_member', { p_wallet: tWallet, p_user: tu.id }), 'scoatere din pontaj');
+            check('pontaj: dupa scoatere, contul 2 nu mai vede zilele', (await tDays(db2)).length === 0);
+          } else {
+            log.push('     (pontajul cu al doilea membru nu s-a testat: lipseste data/private/test-account-2.txt)');
+          }
+          must(await db.rpc('delete_time_wallet', { p_wallet: tWallet }), 'stergere pontaj');
+          made.time = null;
+          check('pontaj: stergerea portofelului scoate tot ce contine', (await tDays()).length === 0 && (await tSettings()).length === 0 &&
+            must(await db.from('wallets').select('id').eq('id', tWallet), 'portofel sters').length === 0);
+        }
+
         // 14. exportul in xlsx: tot portofelul, citit in pagini, ajunge in fisier si se citeste inapoi
         var exp = await B.exporter.collect(db, wallet, null, 100); // pagini mici, ca citirea in pagini sa fie folosita
         var txAll = await db.from('transactions').select('id', { count: 'exact', head: true }).eq('wallet_id', wallet);
@@ -507,6 +608,7 @@
         if (made.tags.length) must(await db.from('tags').delete().in('id', made.tags), 'curatenie etichete');
         if (made.accounts.length) must(await db.from('accounts').delete().in('id', made.accounts), 'curatenie conturi');
         if (guestUser) must(await db.rpc('remove_member', { p_wallet: wallet, p_user: guestUser.id }), 'curatenie membru 2');
+        if (made.time) must(await db.rpc('delete_time_wallet', { p_wallet: made.time }), 'curatenie pontaj');
         if (made.group) {
           await B.grup.removeGroupFiles(db, made.group);
           must(await db.rpc('delete_group', { p_wallet: made.group }), 'curatenie grup');

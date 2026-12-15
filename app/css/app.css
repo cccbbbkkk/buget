@@ -258,3 +258,9 @@ ol.log > li { padding: 8px 0; border-top: 1px solid var(--line); }
 ol.log > li:first-child { border-top: 0; }
 ol.log ul { margin: 4px 0 0; padding-left: 18px; color: var(--text-2); font-size: 14px; }
 ol.log .muted { font-size: 13px; }
+
+/* pontaj (js/pontaj.js): luna zi cu zi */
+table.zile tr.free td { background: var(--page); color: var(--text-2); }
+table.zile tr.today td:first-child { font-weight: 600; box-shadow: inset 3px 0 0 var(--series); }
+table.zile td .chip { white-space: nowrap; }
+#azi h3 { margin: 12px 0 4px; }

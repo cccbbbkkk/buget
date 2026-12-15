@@ -53,6 +53,7 @@ Daca ceva nu este recunoscut, tabul „Verificari” spune ce lipseste.
 | `js/charts.js` | graficele (SVG, fara biblioteci), folosite si de portofel; culorile sunt variabilele `--s1..--s8` din `css/app.css` |
 | `js/exportgrup.js` | exportul portofelului de grup in .xlsx: cheltuielile cu partea fiecaruia pe coloane, partile, soldurile si „cine cui da”, participantii, lista pozelor, jurnalul |
 | `js/grup.js` | portofelul de grup (cheltuieli impartite cu prietenii): impartirea, soldurile, rambursarile propuse, filtrul „doar ale mele”, sortarea si ecranul lui |
+| `js/pontaj.js` | portofelul de timp (pontaj): durate, sarbatori legale, perioada de configurare a unei zile, suplimentar / lipsa, luna zi cu zi si ecranul lui |
 | `js/jurnal.js` | cardul „Jurnal”, acelasi in orice fel de portofel: randurile din `audit_log` stranse in operatii si spuse in cuvinte, cate 15, cele mai noi sus; „Istoric” pe o miscare |
 | `js/ui.js` | interfata |
 | `dev/selftest.html` | autotest |
@@ -78,6 +79,15 @@ egal), rambursari, soldul fiecaruia, rambursari propuse, filtrul „doar ale mel
 scrie orice cheltuiala; jurnalul tine toate operatiile. Pozele bonurilor (0009) stau in spatiul privat `receipts`, micsorate in
 browser; exportul in xlsx (`js/exportgrup.js`) poate fi facut de orice membru; graficele grupului: a platit / partea fiecaruia, pe zile (sau luni) dupa cine a platit, cele mai mari cheltuieli. Previzualizare: `dev/portofel-preview.html?grup`
 (`&corectez`, `&rambursare`, `&mele`, `&participanti`, `&tastez`, `&poze`, `&grafice`, `&exporta`, `&jurnal`, `&istoric`, `&latime&ingust`).
+
+Un portofel poate fi si **de timp** (`supabase/migrations/0010_pontaj.sql`, `js/pontaj.js`): pontajul unei persoane la un loc
+de munca, cel mult un pontaj pe zi. „Ponteaza 4:00” bifeaza norma zilei de azi; orice zi se poate ponta sau corecta (timp
+scris ca 3:20, interval de la - pana la, nota) ori marca „zi libera”. Norma pe zi, tariful pe ora, sporul si intervalul
+precompletat stau in configurari cu istoric („valabila de la”); suplimentarul / lipsa unei zile se calculeaza in pagina, cu
+perioada in care cade data ei. Weekendul si sarbatorile legale (calculate in cod, cu Pastele ortodox) nu au norma. Orice
+membru ponteaza si corecteaza; configurarea si membrii tin de administrator. Situatiile, graficele si exportul urmeaza.
+Previzualizare: `dev/portofel-preview.html?pontaj` (`&azi`, `&formular`, `&corectez`, `&liber`, `&luna`, `&configurare`,
+`&membri`, `&jurnal`, `&istoric`, `&nou`, `&tastez`, `&latime&ingust`).
 
 Orice portofel are cardul **Jurnal** (`js/jurnal.js`): cine, cand si ce a schimbat, in cuvinte (de ex. „Dan a corectat
 cheltuiala „Cina”: suma 448,00 → 486,50; parti: ...”), cate 15 operatii, cu „Mai multe”. Randurile scrise in aceeasi

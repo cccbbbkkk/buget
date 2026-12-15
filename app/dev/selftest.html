@@ -23,6 +23,7 @@
   <script src="../js/exportgrup.js"></script>
   <script src="../js/jurnal.js"></script>
   <script src="../js/grup.js"></script>
+  <script src="../js/pontaj.js"></script>
   <script src="../js/ui.js"></script>
   <script>
     (async function () {
@@ -357,6 +358,66 @@
         [].concat(B.app.views.grafice(d)).forEach(function (n) { box.appendChild(n); });
         if (p.has('open')) box.querySelectorAll('details').forEach(function (x) { x.open = true; });
       }
+      // Portofelul de timp (js/pontaj.js): durate, sarbatori, perioade de configurare, suplimentar / lipsa, luna, jurnal.
+      function timeCheck() {
+        var P = B.pontaj, j = function (o) { return JSON.stringify(o); };
+        var parsed = ['3:20', '4', '3,5', '3h20', '200m', '0:45', ' 8:00 ', '25:00', 'abc', '3:75', ''].map(P.parseDuration);
+        check('pontaj: durate scrise ca 3:20, 4, 3,5, 3h20, 200m; cele gresite sunt refuzate', j(parsed) === j([200, 240, 210, 200, 200, 45, 480, null, null, null, null]), j(parsed));
+        check('pontaj: durate afisate', P.formatDuration(200) === '3:20' && P.formatDuration(45) === '0:45' && P.signed(40) === '+0:40' && P.signed(-40) === '−0:40' && P.signed(0) === '0:00');
+        check('pontaj: ore', P.timeToMin('10:00:00') === 600 && P.minToTime(600 + 240) === '14:00' && P.minToTime(23 * 60 + 120) === '01:00' && P.hhmm(null) === '');
+        var easters = [2024, 2025, 2026, 2027].map(P.easter).join();
+        check('pontaj: Pastele ortodox pe ani cunoscuti', easters === '2024-05-05,2025-04-20,2026-04-12,2027-05-02', easters);
+        var h = P.holidays(2026);
+        check('pontaj: sarbatorile legale din 2026 (16 zile: a doua zi de Rusalii cade pe 1 iunie)', Object.keys(h).length === 16 && h['2026-04-10'] === 'Vinerea Mare' && h['2026-04-13'] === 'Pastele' &&
+          h['2026-05-31'] === 'Rusaliile' && h['2026-06-01'] === 'Rusaliile' && h['2026-12-01'] === 'Ziua Nationala' && h['2026-01-24'] === 'Unirea Principatelor', Object.keys(h).length);
+        check('pontaj: weekendul si sarbatorile nu sunt zile lucratoare', P.dayInfo('2026-12-12').weekend && !P.dayInfo('2026-12-12').working &&
+          P.dayInfo('2026-12-01').holiday === 'Ziua Nationala' && !P.dayInfo('2026-12-01').working && P.dayInfo('2026-12-14').working);
+        var settings = [{ id: 's2', valid_from: '2026-12-10', day_minutes: 360 }, { id: 's1', valid_from: '2026-11-01', day_minutes: 240 }];
+        var picks = ['2026-10-05', '2026-12-09', '2026-12-10', '2027-03-01'].map(function (d) { return P.settingsFor(settings, d).id; }).join();
+        check('pontaj: perioada unei zile (prima acopera si zilele dinaintea ei)', picks === 's1,s1,s2,s2', picks);
+        var w = function (date, minutes) { return { id: date, date: date, kind: 'work', minutes: minutes }; };
+        var days = [w('2026-12-02', 240), w('2026-12-03', 200), w('2026-12-04', 280), w('2026-12-05', 120),
+          { id: 'off', date: '2026-12-07', kind: 'off', minutes: 0, off_reason: 'leave' }, w('2026-12-10', 360), w('2026-12-11', 240)];
+        var v = P.monthView(days, settings, '2026-12', '2026-12-15'), t = v.totals;
+        var diffs = v.rows.filter(function (r) { return r.entry; }).map(function (r) { return r.calc.diff; }).join();
+        check('pontaj: diferenta zilei fata de norma perioadei ei (sambata: totul suplimentar; zi libera: 0)', diffs === '0,-40,40,120,0,0,-120', diffs);
+        check('pontaj: luna are toate zilele, cu totaluri (lipsa scade din suplimentar)', v.rows.length === 31 && t.worked === 1440 && t.norm === 1440 &&
+          t.extra === 160 && t.missing === 160 && t.balance === 0 && t.workDays === 6 && t.offDays === 1, j(t));
+        var un = P.unmarkedDays(days, '2026-12-15').join();
+        check('pontaj: zile nepontate = lucratoare, de la prima zi pontata pana ieri, fara zilele libere', un === '2026-12-08,2026-12-09,2026-12-14' && t.unmarked === 3, un);
+        check('pontaj: fara nicio zi pontata nu exista zile nepontate', P.unmarkedDays([], '2026-12-15').length === 0 && P.monthView([], settings, '2026-12', '2026-12-15').totals.unmarked === 0);
+        check('pontaj: de sarbatori norma este 0', P.calcDay(w('2026-12-01', 60), settings[1], P.dayInfo('2026-12-01')).diff === 60);
+
+        // jurnalul: frazele pentru zile si configurari
+        var J = B.jurnal, id = 0;
+        var row = function (sec, user, table, action, o, n) {
+          return { id: ++id, at: new Date(Date.UTC(2026, 11, 15, 8, 0, sec)).toISOString(), user_id: user, table_name: table, action: action, row_id: (n || o).id || null, old_row: o, new_row: n };
+        };
+        var d1 = { id: 'd1', wallet_id: 'w', date: '2026-12-15', kind: 'work', minutes: 240, start_time: '10:00:00', end_time: '14:00:00', off_reason: null, note: null, deleted_at: null };
+        var d1b = Object.assign({}, d1, { minutes: 200, end_time: '13:20:00', note: 'plecat mai devreme' });
+        var d2 = { id: 'd2', wallet_id: 'w', date: '2026-12-14', kind: 'off', minutes: 0, start_time: null, end_time: null, off_reason: 'leave', note: null, deleted_at: null };
+        var s1 = { id: 's1', wallet_id: 'w', valid_from: '2026-12-01', day_minutes: 240, hourly_rate: 50, overtime_percent: 100, start_time: '10:00:00' };
+        var chron = [
+          row(0, 'u-1', 'wallets', 'insert', null, { id: 'w', name: 'Pontaj', kind: 'time' }),
+          row(0, 'u-1', 'wallet_members', 'insert', null, { wallet_id: 'w', user_id: 'u-1', display_name: 'Ana', role: 'admin' }),
+          row(0, 'u-1', 'time_settings', 'insert', null, s1),
+          row(60, 'u-1', 'time_days', 'insert', null, d1),
+          row(120, 'u-2', 'time_days', 'update', d1, d1b),
+          row(180, 'u-1', 'time_days', 'insert', null, d2),
+          row(240, 'u-1', 'time_days', 'update', d2, Object.assign({}, d2, { deleted_at: '2026-12-15T08:04:00Z' })),
+          row(300, 'u-1', 'time_settings', 'update', s1, Object.assign({}, s1, { hourly_rate: 55, overtime_percent: 150 }))
+        ];
+        var N = J.names({ users: { 'u-2': 'Dan' }, currency: 'RON' });
+        var newest = chron.slice().reverse();
+        J.learn(N, newest);
+        var d = J.group(newest).map(function (o) { return J.describe(N, o); }).reverse();
+        var line = function (x) { return x.who + ' ' + x.head + (x.details.length ? ' | ' + x.details.join(' | ') : ''); };
+        check('jurnal pontaj: crearea portofelului cu prima configurare', line(d[0]) === 'Ana a creat portofelul de timp „Pontaj” | a intrat in portofel ca administrator | a adaugat configurarea de la 01.12.2026 | norma 4:00 pe zi, tarif 50,00 RON pe ora, interval de la 10:00', line(d[0]));
+        check('jurnal pontaj: ziua pontata', line(d[1]) === 'Ana a pontat ziua de 15.12.2026 | timp: 4:00, interval 10:00 – 14:00', line(d[1]));
+        check('jurnal pontaj: corectura facuta de celalalt membru', line(d[2]) === 'Dan a corectat pontajul din 15.12.2026 | timpul: 4:00 → 3:20 | pana la: 14:00 → 13:20 | nota: - → plecat mai devreme', line(d[2]));
+        check('jurnal pontaj: zi libera si stergerea ei', line(d[3]) === 'Ana a marcat ca zi libera 14.12.2026 | motivul: concediu' && line(d[4]) === 'Ana a sters pontajul din 14.12.2026 | era zi libera', line(d[3]) + ' / ' + line(d[4]));
+        check('jurnal pontaj: configurare modificata', line(d[5]) === 'Ana a modificat configurarea de la 01.12.2026 | tariful pe ora: 50,00 → 55,00 | sporul: 100% → 150%', line(d[5]));
+      }
       // Portofelul de grup (js/grup.js): impartirea, soldurile, rambursarile propuse, filtrul si sortarea.
       function groupCheck() {
         var Gr = B.grup, ids = ['a', 'b', 'c'], j = function (o) { return JSON.stringify(o); };
@@ -461,6 +522,7 @@
         await groupExportCheck();
         await journalCheck();
         groupCheck();
+        timeCheck();
         await photoCheck();
         bridgeCheck('demo', demo, importCheck('demo', demo));
         showCharts(demo);

@@ -92,9 +92,19 @@
       passwordCard: passwordCard, walletKey: WALLET_KEY
     }));
   }
-  function render() { show(isGroup() ? grp().view() : viewMain()); }
+  // ... sau de timp (js/pontaj.js, pontajul zilnic).
+  function isTime() { return !!state.wallet && state.wallet.kind === 'time'; }
+  var timeScreen = null;
+  function tm() {
+    return timeScreen || (timeScreen = B.pontaj.screen({
+      db: db, state: state, el: el, field: field, add: add, show: show, message: message, explain: explain, today: today,
+      parseAmount: parseAmount, uuid: uuid, nf2: nf2, refresh: refresh, reload: load, walletBar: walletBar,
+      passwordCard: passwordCard, membersCard: membersCard, walletKey: WALLET_KEY
+    }));
+  }
+  function render() { show(isGroup() ? grp().view() : isTime() ? tm().view() : viewMain()); }
   async function refresh(text) {
-    if (isGroup()) await grp().load(); else await loadData();
+    if (isGroup()) await grp().load(); else if (isTime()) await tm().load(); else await loadData();
     render();
     if (text) message(text);
   }
@@ -193,7 +203,10 @@
       } }, field('Numele portofelului', name), field('Numele tau', me), el('button', { type: 'submit', class: 'primary' }, 'Creeaza')),
       el('h2', { style: 'margin-top:24px' }, 'Sau un grup cu prietenii'),
       el('p', null, 'Pentru cheltuieli comune (iesiri in oras, o excursie): cine a platit, intre cine se imparte si cine cui datoreaza.'),
-      newGroupForm(''));
+      newGroupForm(''),
+      el('h2', { style: 'margin-top:24px' }, 'Sau un pontaj'),
+      el('p', null, 'Pentru timpul lucrat: bifezi in fiecare zi norma, corectezi orele cand difera si vezi suplimentarul.'),
+      newTimeForm(''));
   }
 
   // ---------------------------------------------------------------- alegerea portofelului si grup nou
@@ -217,9 +230,39 @@
       el('button', { type: 'submit', class: 'primary' }, 'Creeaza grupul'));
   }
 
+  // Portofel de timp nou: norma pe zi, tariful (optional) si ora de inceput merg in prima perioada de configurare.
+  function newTimeForm(myName) {
+    var name = el('input', { type: 'text', required: true, maxlength: 60, placeholder: 'ex. Pontaj 2027' });
+    var me = el('input', { type: 'text', required: true, maxlength: 40, value: myName || null, placeholder: 'cum apari in portofel' });
+    var currency = el('select', null, options(CURRENCIES.map(function (c) { return [c, c]; }), 'RON'));
+    var norm = el('input', { type: 'text', required: true, autocomplete: 'off', value: '4:00', placeholder: 'ex. 4:00' });
+    var rate = el('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', placeholder: 'optional' });
+    var start = el('input', { type: 'time', value: '10:00' });
+    return el('form', { class: 'form boxed', onsubmit: async function (ev) {
+      ev.preventDefault();
+      if (state.busy) return;
+      var minutes = B.pontaj.parseDuration(norm.value);
+      if (minutes === null || minutes < 1) return message('Norma pe zi nu este valida. Exemple: 4:00, 8:00, 6:30.', true);
+      var r = rate.value.trim() ? parseAmount(rate.value) : null;
+      if (rate.value.trim() && (r === null || r < 0)) return message('Tariful pe ora nu este valid. Exemplu: 50,00', true);
+      state.busy = true; message('');
+      try {
+        var res = await db.rpc('create_time_wallet', { p_name: name.value, p_display_name: me.value, p_currency: currency.value,
+          p_day_minutes: minutes, p_hourly_rate: r, p_start_time: start.value || null });
+        if (res.error) throw res.error;
+        try { window.localStorage.setItem(WALLET_KEY, res.data); } catch (e) { /* fara stocare locala */ }
+        state.newTime = false;
+        await load(res.data);
+        message('Portofelul de timp „' + name.value.trim() + '” a fost creat. Norma si tariful se schimba din cardul „Configurare”.');
+      } catch (err) { message(explain(err), true); } finally { state.busy = false; }
+    } }, field('Numele portofelului', name), field('Numele tau', me), field('Norma pe zi (ore:minute)', norm),
+      field('Tarif pe ora (optional)', rate), field('Moneda tarifului', currency), field('Ziua incepe de obicei la', start),
+      el('button', { type: 'submit', class: 'primary' }, 'Creeaza pontajul'));
+  }
+
   function walletBar() {
     var list = state.memberships || [];
-    var label = function (w) { return w.name + (w.kind === 'group' ? ' (grup)' : ''); };
+    var label = function (w) { return w.name + (w.kind === 'group' ? ' (grup)' : w.kind === 'time' ? ' (pontaj)' : ''); };
     return el('section', { class: 'card', id: 'portofele' },
       el('div', { class: 'row' },
         list.length > 1
@@ -228,9 +271,12 @@
             load(ev.target.value);
           } }, list.map(function (m) { return el('option', { value: m.wallet_id, selected: m.wallet_id === state.wallet.id }, label(m.wallets)); })))
           : el('strong', null, label(state.wallet)),
-        el('button', { type: 'button', 'aria-expanded': state.newGroup ? 'true' : 'false', onclick: function () { state.newGroup = !state.newGroup; message(''); render(); } },
-          state.newGroup ? 'Renunta la grupul nou' : '+ Grup nou')),
-      state.newGroup ? newGroupForm(state.member ? state.member.display_name : '') : null);
+        el('button', { type: 'button', 'aria-expanded': state.newGroup ? 'true' : 'false', onclick: function () { state.newGroup = !state.newGroup; state.newTime = false; message(''); render(); } },
+          state.newGroup ? 'Renunta la grupul nou' : '+ Grup nou'),
+        el('button', { type: 'button', 'aria-expanded': state.newTime ? 'true' : 'false', onclick: function () { state.newTime = !state.newTime; state.newGroup = false; message(''); render(); } },
+          state.newTime ? 'Renunta la pontajul nou' : '+ Pontaj nou')),
+      state.newGroup ? newGroupForm(state.member ? state.member.display_name : '') : null,
+      state.newTime ? newTimeForm(state.member ? state.member.display_name : '') : null);
   }
   // ---------------------------------------------------------------- miscare noua (cheltuiala / venit / transfer)
   // Acelasi formular serveste la adaugare si la corectarea unei miscari existente (state.editingTx).
@@ -912,10 +958,13 @@
       try { window.localStorage.setItem(WALLET_KEY, pick.wallet_id); } catch (e) { /* fara stocare locala */ }
       // legatura spre situatii priveste doar portofelul personal
       var link = document.querySelector('.top a[href^="index.html?sursa=portofel"]');
-      if (link) link.hidden = isGroup();
+      if (link) link.hidden = isGroup() || isTime();
       if (isGroup()) {
         if (changed) grp().reset();
         await grp().load();
+      } else if (isTime()) {
+        if (changed) tm().reset();
+        await tm().load();
       } else {
         if (changed) { state.editingTx = null; state.editingAccount = null; state.importPlan = null; state.draftTags = {}; }
         await loadData();

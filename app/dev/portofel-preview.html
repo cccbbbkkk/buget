@@ -117,6 +117,50 @@
           [A('2026-12-13T22:05:00Z', U2, 'group_entries', 'update', ge6, Object.assign({}, ge6, { deleted_at: '2026-12-13T22:05:00Z' }))],
           added('2026-12-14T08:00:00Z', U1, entry('e5', 'transfer', '2026-12-14', 'Rambursare', 150, 'p7'), [['p1', 150]])));
       }
+      // ?pontaj: un portofel de timp (js/pontaj.js); zilele sunt puse fata de ziua de azi, ca luna curenta sa aiba ce arata:
+      // norma 4:00, o zi scurta, una cu suplimentar, o sambata lucrata, o zi libera, doua zile nepontate; azi nepontat
+      // (?pontaj&azi: azi pontat)
+      if (/[?&]pontaj/.test(location.search)) {
+        var T = 't-1', pad = function (n) { return ('0' + n).slice(-2); };
+        var isoDay = function (d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
+        var back = function (n) { var d = new Date(); d.setDate(d.getDate() - n); return d; };
+        try { localStorage.setItem('buget-portofel', T); } catch (e) { /* fara stocare */ }
+        var tw = { id: T, name: 'Pontaj 2026', kind: 'time', base_currency: 'RON' };
+        var tdays = [], workIndex = 0;
+        for (var n = 24; n >= (/[?&]azi/.test(location.search) ? 0 : 1); n--) {
+          var dt = back(n), dow = dt.getDay(), key = isoDay(dt), base = { id: 'd' + n, date: key, created_by: U1, created_at: key + 'T15:00:00Z', updated_by: null, updated_at: key + 'T15:00:00Z' };
+          var work = function (m, a, b, note, by) { return Object.assign({}, base, { kind: 'work', minutes: m, start_time: a, end_time: b, off_reason: null, note: note || null, updated_by: by || null }); };
+          if (dow === 0) continue;
+          if (dow === 6) { if (n > 7 && n < 15) tdays.push(work(120, '09:00:00', '11:00:00', 'livrare urgenta')); continue; }
+          workIndex++;
+          if (workIndex === 4 || workIndex === 9) continue; // nepontate
+          if (workIndex === 6) tdays.push(Object.assign({}, base, { kind: 'off', minutes: 0, start_time: null, end_time: null, off_reason: 'leave', note: null }));
+          else if (workIndex === 3) tdays.push(work(200, '10:00:00', '13:20:00', 'plecat mai devreme', U2));
+          else if (workIndex === 7) tdays.push(work(300, '10:00:00', '15:00:00', 'sedinta lunga'));
+          else tdays.push(work(240, '10:00:00', '14:00:00'));
+        }
+        var firstSet = isoDay(back(40)), lastDay = tdays[tdays.length - 1], shortDay = tdays[2];
+        var ts1 = { id: 's1', wallet_id: T, valid_from: firstSet, day_minutes: 240, hourly_rate: 50, overtime_percent: 100, start_time: '10:00:00' };
+        data = {
+          wallet_members: [
+            { wallet_id: T, user_id: U1, display_name: 'Ana', role: 'admin', wallets: tw },
+            { wallet_id: W, user_id: U1, display_name: 'Ana', role: 'admin', wallets: { id: W, name: 'Familia', kind: 'personal', base_currency: 'RON' } },
+            { wallet_id: T, user_id: U2, display_name: 'Dan', role: 'member', wallets: tw }],
+          wallet_invites: [],
+          time_settings: [ts1],
+          time_days: tdays.slice().reverse(),
+          audit_log: log([
+            A(firstSet + 'T09:00:00Z', U1, 'wallets', 'insert', null, { id: T, name: 'Pontaj 2026', kind: 'time' }),
+            A(firstSet + 'T09:00:00Z', U1, 'wallet_members', 'insert', null, { wallet_id: T, user_id: U1, display_name: 'Ana', role: 'admin' }),
+            A(firstSet + 'T09:00:00Z', U1, 'time_settings', 'insert', null, ts1),
+            A(firstSet + 'T09:05:00Z', U1, 'wallet_invites', 'insert', null, { id: 'i1', wallet_id: T, email: 'dan@exemplu.ro', display_name: 'Dan' }),
+            A(firstSet + 'T19:00:00Z', U2, 'wallet_members', 'insert', null, { wallet_id: T, user_id: U2, display_name: 'Dan', role: 'member' }),
+            A(shortDay.date + 'T15:00:00Z', U1, 'time_days', 'insert', null, Object.assign({}, shortDay, { wallet_id: T, minutes: 240, end_time: '14:00:00', note: null, deleted_at: null })),
+            A(shortDay.date + 'T18:30:00Z', U2, 'time_days', 'update', Object.assign({}, shortDay, { wallet_id: T, minutes: 240, end_time: '14:00:00', note: null, deleted_at: null }), Object.assign({}, shortDay, { wallet_id: T, deleted_at: null })),
+            A(lastDay.date + 'T15:00:00Z', U1, 'time_days', 'insert', null, Object.assign({}, lastDay, { wallet_id: T, deleted_at: null }))])
+        };
+        window.previewShortDay = shortDay.date;
+      }
       function query(table) {
         var rows = data[table] || [];
         var q = { then: function (ok) { return Promise.resolve({ data: rows, error: null }).then(ok); } };
@@ -164,6 +208,7 @@
   <script src="../js/charts.js"></script>
   <script src="../js/jurnal.js"></script>
   <script src="../js/grup.js"></script>
+  <script src="../js/pontaj.js"></script>
   <script src="../js/portofel.js"></script>
   <script>
     // ?grup&corectez: cheltuiala cu parti scrise de mana deschisa in formular; ?grup&rambursare: formularul de rambursare;
@@ -219,6 +264,42 @@
     })();
   </script>
   <script>
+    // ?pontaj&formular: formularul zilei de azi; ?pontaj&corectez: ziua scurta deschisa pentru corectura; ?pontaj&liber: „Zi libera”;
+    // ?pontaj&configurare: perioadele, cu formularul de perioada noua; ?pontaj&membri, ?pontaj&jurnal, ?pontaj&istoric (ziua scurta);
+    // ?pontaj&nou: formularul de pontaj nou; ?pontaj&luna: doar luna; ?pontaj&tastez: interval 09:00-14:30 scris in formular
+    (function () {
+      var q = new URLSearchParams(location.search);
+      if (!q.has('pontaj')) return;
+      var only = function (id) { document.querySelectorAll('section.card').forEach(function (c) { if (c.id !== id && c.id !== 'portofele') c.hidden = true; }); };
+      var short = window.previewShortDay, label = short.slice(8) + '.' + short.slice(5, 7) + '.' + short.slice(0, 4);
+      setTimeout(function () {
+        // ziua scurta poate fi in luna dinainte
+        if ((q.has("corectez") || q.has("istoric")) && !document.querySelector("#luna button[aria-label$=\": " + label + "\"]")) document.querySelector("#luna button[aria-label=\"Luna anterioara\"]").click();
+        if (q.has('formular')) { document.querySelectorAll('#azi .row button')[1].click(); only('azi'); }
+        if (q.has('liber')) { document.querySelectorAll('#azi .row button')[2].click(); only('azi'); }
+        if (q.has('corectez')) { document.querySelector('#luna button[aria-label="Corecteaza: ' + label + '"]').click(); only('azi'); }
+        if (q.has('luna')) only('luna');
+        if (q.has('configurare')) { document.querySelector('#configurare summary').click(); document.querySelector('#configurare p > button').click(); only('configurare'); }
+        // ?pontaj&membri: cardul comun de membri, deschis de regula generala de mai jos
+        if (q.has('jurnal')) { document.querySelector('#jurnal summary').click(); only('jurnal'); }
+        if (q.has('istoric')) { document.querySelector('#luna button[aria-label="Istoric: ' + label + '"]').click(); only('jurnal'); }
+        if (q.has('nou')) { document.querySelectorAll('#portofele button')[1].click(); }
+        if (q.has('tastez')) {
+          document.querySelectorAll('#azi .row button')[1].click();
+          var form = document.querySelector('#azi form'), times = form.querySelectorAll('input[type="time"]');
+          times[0].value = '09:00'; times[0].dispatchEvent(new Event('change'));
+          times[1].value = '14:30'; times[1].dispatchEvent(new Event('change'));
+          document.body.setAttribute('data-tastez', form.querySelector('input[type="text"]').value + ' | ' + form.querySelector('[role="status"]').textContent);
+        }
+        if (q.has('ingust')) document.documentElement.style.width = '375px';
+        if (q.has('latime')) {
+          var innerWidth = q.has('ingust') ? 375 : window.innerWidth, wide = [];
+          document.querySelectorAll('#view *').forEach(function (n) { var r = n.getBoundingClientRect(); if (r.right > innerWidth + 1 && !n.closest('.scroll')) wide.push(n.tagName + '.' + n.className + ':' + Math.round(r.right)); });
+          document.body.setAttribute('data-w', innerWidth + '/' + document.documentElement.scrollWidth + ' ' + wide.slice(0, 8).join(' '));
+        }
+        document.body.setAttribute('data-gata', document.querySelectorAll('#luna tbody tr').length + ' zile, ' + document.querySelectorAll('#luna .chip.neg').length + ' nepontate');
+      }, 400);
+    })();
     if (new URLSearchParams(location.search).has('edit')) {
       setTimeout(function () { var b = document.querySelector('#conturi tbody button'); if (b) b.click(); }, 300);
     }
@@ -234,7 +315,7 @@
     // ?jurnal: jurnalul portofelului personal deschis; ?istoric: „Istoric” apasat pe cheltuiala de 145,90 (magazin a)
     (function () {
       var q = new URLSearchParams(location.search);
-      if (q.has('grup') || !(q.has('jurnal') || q.has('istoric'))) return;
+      if (q.has('grup') || q.has('pontaj') || !(q.has('jurnal') || q.has('istoric'))) return;
       setTimeout(function () {
         if (q.has('jurnal')) document.querySelector('#jurnal summary').click();
         else document.querySelector('button[aria-label="Istoric: cheltuiala de 145,90"]').click();

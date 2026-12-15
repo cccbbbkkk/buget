@@ -9,8 +9,8 @@
   var NEAR = 10000;   // ms: randurile aceluiasi om despre acelasi lucru, atat de apropiate, sunt o singura operatie
 
   // ordinea in care se alege randul care da titlul operatiei
-  var PRIORITY = { wallets: 0, transactions: 1, group_entries: 1, wallet_members: 2, group_people: 3, wallet_invites: 4,
-    accounts: 5, categories: 5, tags: 5, balance_snapshots: 5, transaction_tags: 8, group_shares: 8, group_photos: 8 };
+  var PRIORITY = { wallets: 0, transactions: 1, group_entries: 1, time_days: 1, wallet_members: 2, group_people: 3, wallet_invites: 4,
+    accounts: 5, categories: 5, tags: 5, balance_snapshots: 5, time_settings: 5, transaction_tags: 8, group_shares: 8, group_photos: 8 };
   // randurile „copil”: despre ce miscare sunt
   var PARENT = { transaction_tags: 'transaction_id', group_shares: 'entry_id', group_photos: 'entry_id' };
 
@@ -106,6 +106,16 @@
     return 'cheltuiala ' + q(e.title || '-') + ' din ' + day(e.date);
   }
   function txCurrency(N, t) { return t && N.accounts[t.account_id] ? N.accounts[t.account_id].currency : ''; }
+  // pontaj: durate in minute („3:20”), ore („10:00”), felul zilei
+  function dur(v) { if (empty(v)) return '-'; var m = Math.abs(Number(v)); return (Number(v) < 0 ? '−' : '') + Math.floor(m / 60) + ':' + pad(m % 60); }
+  function hour(v) { return empty(v) ? '-' : String(v).slice(0, 5); }
+  var DAY_KIND = { work: 'zi lucrata', off: 'zi libera' };
+  var OFF_REASON = { leave: 'concediu', sick: 'medical', other: 'alt motiv' };
+  function percent(v) { return empty(v) ? '-' : String(Number(v)).replace('.', ',') + '%'; }
+  function settingText(N, s) {
+    return 'norma ' + dur(s.day_minutes) + ' pe zi' + (empty(s.hourly_rate) ? '' : ', tarif ' + money(s.hourly_rate) + (N.currency ? ' ' + N.currency : '') + ' pe ora') +
+      (Number(s.overtime_percent || 100) !== 100 ? ', spor ' + percent(s.overtime_percent) : '') + (empty(s.start_time) ? '' : ', interval de la ' + hour(s.start_time));
+  }
 
   // campurile urmarite la corectura: [cheie, nume, cum se scrie valoarea]
   var FIELDS = {
@@ -121,6 +131,13 @@
     categories: [['name', 'numele', text], ['kind', 'pentru', function (N, v) { return KIND_CAT[v] || v; }], ['active', 'activa', function (N, v) { return yesNo(v); }]],
     tags: [['name', 'numele', text], ['active', 'activa', function (N, v) { return yesNo(v); }]],
     balance_snapshots: [['label', 'randul', text], ['amount', 'suma', function (N, v) { return money(v); }], ['expected', 'asteptat', function (N, v) { return money(v); }]],
+    time_days: [['date', 'ziua', function (N, v) { return day(v); }], ['kind', 'felul', function (N, v) { return DAY_KIND[v] || v; }],
+      ['minutes', 'timpul', function (N, v) { return dur(v); }], ['start_time', 'de la', function (N, v) { return hour(v); }],
+      ['end_time', 'pana la', function (N, v) { return hour(v); }], ['off_reason', 'motivul', function (N, v) { return empty(v) ? '-' : OFF_REASON[v] || v; }],
+      ['note', 'nota', text]],
+    time_settings: [['valid_from', 'valabila de la', function (N, v) { return day(v); }], ['day_minutes', 'norma pe zi', function (N, v) { return dur(v); }],
+      ['hourly_rate', 'tariful pe ora', function (N, v) { return money(v); }], ['overtime_percent', 'sporul', function (N, v) { return percent(v); }],
+      ['start_time', 'inceputul intervalului', function (N, v) { return hour(v); }]],
     wallets: [['name', 'numele', text]],
     wallet_members: [['display_name', 'numele', text], ['role', 'rolul', function (N, v) { return ROLE[v] || v; }]]
   };
@@ -181,8 +198,24 @@
       case 'balance_snapshots': return generic('constatarea', function (x) { return (x.label || snapshotKind(x.kind)) + ', ' + month(x.month); }, function () {
         return ['suma: ' + money(n.amount) + (empty(n.expected) ? '' : ', asteptat ' + money(n.expected))];
       });
+      case 'time_days': {
+        if (a === 'insert') {
+          if (n.kind === 'off') return { head: 'a marcat ca zi libera ' + day(n.date), details: ['motivul: ' + (OFF_REASON[n.off_reason] || n.off_reason)].concat(n.note ? ['nota: ' + n.note] : []) };
+          return { head: 'a pontat ziua de ' + day(n.date), details: ['timp: ' + dur(n.minutes) +
+            (empty(n.start_time) && empty(n.end_time) ? '' : ', interval ' + hour(n.start_time) + ' – ' + hour(n.end_time))].concat(n.note ? ['nota: ' + n.note] : []) };
+        }
+        if (a === 'delete') return { head: 'a sters definitiv pontajul din ' + day(o.date), details: [] };
+        if (soft === 'deleted') return { head: 'a sters pontajul din ' + day(n.date), details: [n.kind === 'off' ? 'era zi libera' : 'era ' + dur(n.minutes)] };
+        if (soft === 'restored') return { head: 'a readus pontajul din ' + day(n.date), details: [] };
+        return { head: 'a corectat pontajul din ' + day(o.date), details: changes(N, t, o, n) };
+      }
+      case 'time_settings': {
+        if (a === 'insert') return { head: 'a adaugat configurarea de la ' + day(n.valid_from), details: [settingText(N, n)] };
+        if (a === 'delete') return { head: 'a sters configurarea de la ' + day(o.valid_from), details: [settingText(N, o)] };
+        return { head: 'a modificat configurarea de la ' + day(o.valid_from), details: changes(N, t, o, n) };
+      }
       case 'wallets': {
-        var w = n.kind === 'group' || o.kind === 'group' ? 'grupul' : 'portofelul';
+        var w = n.kind === 'group' || o.kind === 'group' ? 'grupul' : n.kind === 'time' || o.kind === 'time' ? 'portofelul de timp' : 'portofelul';
         if (a === 'insert') return { head: 'a creat ' + thing(w, n.name), details: [] };
         if (a === 'delete') return { head: 'a sters ' + thing(w, o.name), details: [] };
         return { head: 'a modificat ' + thing(w, o.name), details: changes(N, t, o, n) };
@@ -325,7 +358,7 @@
         })));
         var more = res.ops.length > st.limit || !res.done;
         status.textContent = '';
-        if (st.subject && res.done && !res.rows.some(function (r) { return r.action === 'insert' && (r.table_name === 'transactions' || r.table_name === 'group_entries'); })) {
+        if (st.subject && res.done && !res.rows.some(function (r) { return r.action === 'insert' && (r.table_name === 'transactions' || r.table_name === 'group_entries' || r.table_name === 'time_days'); })) {
           list.appendChild(el('p', { class: 'muted' }, 'Adaugarea nu apare in jurnal: miscarile venite din import se scriu in jurnal o singura data, pe tot importul.'));
         }
         if (more) list.appendChild(el('p', null, el('button', { type: 'button', onclick: function () { st.limit += STEP; draw(); } }, 'Mai multe')));
