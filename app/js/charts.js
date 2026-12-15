@@ -130,7 +130,7 @@
   // o = { title, labels[], series[{ name, color, values[], colorOf(v) }], mode: 'stacked' | 'grouped', unit, tipTitle(i), onClick(i) }
   function columns(o) {
     var n = o.labels.length, W = o.width || width(), H = o.height || 240, left = 46, right = 8, top = 10, bottom = 24;
-    var stacked = o.mode === 'stacked', unit = o.unit ? ' ' + o.unit : '';
+    var stacked = o.mode === 'stacked', unit = o.unit ? ' ' + o.unit : ''; var fv = o.format || function (v) { return f0(v) + unit; }; // o.format: cum se scrie o valoare (de ex. ore ca 3:20)
     var hi = 0, lo = 0, i;
     for (i = 0; i < n; i++) {
       if (stacked) hi = Math.max(hi, o.series.reduce(function (t, x) { return t + Math.max(0, x.values[i] || 0); }, 0));
@@ -170,12 +170,12 @@
       var total = stacked ? o.series.reduce(function (t, x) { return t + Math.max(0, x.values[idx] || 0); }, 0) : null;
       var name = o.tipTitle ? o.tipTitle(idx) : label;
       var hit = s('rect', { class: 'hit' + (o.onClick ? ' click' : ''), x: r1(x0), y: top, width: r1(slot), height: ph, tabindex: 0,
-        'aria-label': name + ': ' + o.series.map(function (x) { return x.name + ' ' + f0(x.values[idx] || 0) + unit; }).join(', ') });
+        'aria-label': name + ': ' + o.series.map(function (x) { return x.name + ' ' + fv(x.values[idx] || 0); }).join(', ') });
       bind(hit, function () {
         var rows = o.series.filter(function (x) { return !stacked || (x.values[idx] || 0) > 0; }).map(function (x) {
-          return { color: x.colorOf ? x.colorOf(x.values[idx] || 0) : x.color, name: x.name, value: f0(x.values[idx] || 0) + unit };
+          return { color: x.colorOf ? x.colorOf(x.values[idx] || 0) : x.color, name: x.name, value: fv(x.values[idx] || 0) };
         });
-        return tipBox(name, stacked ? rows.reverse() : rows, stacked && rows.length > 1 ? f0(total) + unit : null);
+        return tipBox(name, stacked ? rows.reverse() : rows, stacked && rows.length > 1 ? fv(total) : null);
       }, g, o.onClick ? function () { o.onClick(idx); } : null);
       root.appendChild(g); root.appendChild(hit);
     });
@@ -228,7 +228,7 @@
         var v = q.values[current];
         if (v === null || v === undefined) return;
         if (!q.muted) dots.appendChild(s('circle', { class: 'dot ring', cx: x(current), cy: y(v), r: 4, style: 'fill:' + q.color }));
-        rows.push({ color: q.muted ? OTHER : q.color, name: q.name, value: f0(v) + unit });
+        rows.push({ color: q.muted ? OTHER : q.color, name: q.name, value: (o.format ? o.format(v) : f0(v) + unit) });
       });
       showTip(tipBox(o.tipTitle ? o.tipTitle(current) : o.labels[current], rows.length ? rows : [{ name: 'fara date', value: '' }]), ev, hit);
     }

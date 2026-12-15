@@ -279,6 +279,11 @@
         if (q.has('liber')) { document.querySelectorAll('#azi .row button')[2].click(); only('azi'); }
         if (q.has('corectez')) { document.querySelector('#luna button[aria-label="Corecteaza: ' + label + '"]').click(); only('azi'); }
         if (q.has('luna')) only('luna');
+        // ?pontaj&situatia (cu &nepontate: lista zilelor nepontate deschisa), ?pontaj&peluni, ?pontaj&grafice
+        if (q.has('nepontate')) document.querySelector('#situatia .tile button').click();
+        if (q.has('situatia')) only('situatia');
+        if (q.has('peluni')) { document.querySelector('#pe-luni summary').click(); only('pe-luni'); }
+        if (q.has('grafice')) { document.querySelector('#grafice summary').click(); only('grafice'); }
         if (q.has('configurare')) { document.querySelector('#configurare summary').click(); document.querySelector('#configurare p > button').click(); only('configurare'); }
         // ?pontaj&membri: cardul comun de membri, deschis de regula generala de mai jos
         if (q.has('jurnal')) { document.querySelector('#jurnal summary').click(); only('jurnal'); }

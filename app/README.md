@@ -85,8 +85,9 @@ de munca, cel mult un pontaj pe zi. „Ponteaza 4:00” bifeaza norma zilei de a
 scris ca 3:20, interval de la - pana la, nota) ori marca „zi libera”. Norma pe zi, tariful pe ora, sporul si intervalul
 precompletat stau in configurari cu istoric („valabila de la”); suplimentarul / lipsa unei zile se calculeaza in pagina, cu
 perioada in care cade data ei. Weekendul si sarbatorile legale (calculate in cod, cu Pastele ortodox) nu au norma. Orice
-membru ponteaza si corecteaza; configurarea si membrii tin de administrator. Situatiile, graficele si exportul urmeaza.
-Previzualizare: `dev/portofel-preview.html?pontaj` (`&azi`, `&formular`, `&corectez`, `&liber`, `&luna`, `&configurare`,
+membru ponteaza si corecteaza; configurarea si membrii tin de administrator. Cardul „Situatia” arata luna curenta (timp, sold, sold cumulat, zile nepontate, venit realizat si asteptat), „Pe luni” are un rand
+pe luna, iar „Grafice” timpul pe zile si pe luni, soldul cumulat si venitul. Exportul urmeaza.
+Previzualizare: `dev/portofel-preview.html?pontaj` (`&azi`, `&formular`, `&corectez`, `&liber`, `&luna`, `&situatia`, `&nepontate`, `&peluni`, `&grafice`, `&configurare`,
 `&membri`, `&jurnal`, `&istoric`, `&nou`, `&tastez`, `&latime&ingust`).
 
 Orice portofel are cardul **Jurnal** (`js/jurnal.js`): cine, cand si ce a schimbat, in cuvinte (de ex. „Dan a corectat

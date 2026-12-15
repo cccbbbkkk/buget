@@ -112,6 +112,42 @@
     return { rows: rows, totals: t };
   }
 
+  // Luna cu banii ei: totals primeste in plus hasRate, income (realizat, cu sporul), bonus (partea de spor), expected.
+  // Venitul realizat = timpul pontat x tariful perioadei fiecarei zile. Sporul (peste 100%) se aplica pe luna, la soldul
+  // pozitiv (suplimentar - lipsa), fiecare zi cu tariful si sporul perioadei ei. Venitul asteptat = zilele lucratoare ale
+  // lunii (fara zilele libere si fara cele dinaintea primei zile pontate) x norma x tarif.
+  function round2(v) { return Math.round(v * 100) / 100; }
+  function monthStats(days, settings, ym, today) {
+    var v = monthView(days, settings, ym, today), t = v.totals, first = firstDate(days);
+    var income = 0, bonus = 0, expected = 0;
+    t.hasRate = false;
+    v.rows.forEach(function (r) {
+      var s = r.setting, known = !!s && s.hourly_rate !== null && s.hourly_rate !== undefined, rate = known ? Number(s.hourly_rate) : 0;
+      if (known) t.hasRate = true;
+      if (r.entry && r.entry.kind === 'work') {
+        income += r.calc.minutes * rate / 60;
+        bonus += r.calc.diff * rate / 60 * (Number(s.overtime_percent || 100) - 100) / 100;
+      }
+      if (s && r.info.working && !(r.entry && r.entry.kind === 'off') && (!first || r.date >= first)) expected += s.day_minutes * rate / 60;
+    });
+    t.bonus = round2(Math.max(0, bonus));
+    t.income = round2(income + Math.max(0, bonus));
+    t.expected = round2(expected);
+    return v;
+  }
+  // Toate lunile, de la prima zi pontata pana la luna curenta (sau ultima pontata), cu soldul cumulat.
+  function history(days, settings, today) {
+    var first = firstDate(days), last = days.reduce(function (max, d) { return d.date > max ? d.date : max; }, today);
+    var ym = (first || today).slice(0, 7), end = last.slice(0, 7), out = [], cumulative = 0;
+    while (ym <= end) {
+      var t = monthStats(days, settings, ym, today).totals;
+      cumulative += t.balance;
+      out.push({ ym: ym, totals: t, cumulative: cumulative });
+      var d = toDate(ym + '-01'); d.setMonth(d.getMonth() + 1); ym = iso(d).slice(0, 7);
+    }
+    return out;
+  }
+
   var OFF_REASONS = [['leave', 'Concediu'], ['sick', 'Medical'], ['other', 'Alt motiv']];
   function reasonName(v) { var r = OFF_REASONS.filter(function (x) { return x[0] === v; })[0]; return r ? r[1].toLowerCase() : v || '-'; }
 
@@ -122,7 +158,7 @@
     var db = ctx.db, state = ctx.state, el = ctx.el, field = ctx.field, message = ctx.message, explain = ctx.explain;
     var p = {};
     // starea ecranului; se reface la fiecare schimbare de portofel
-    function reset() { p = { days: [], settings: [], month: null, form: null, editingSetting: null, openSettings: false }; }
+    function reset() { p = { days: [], settings: [], month: null, form: null, editingSetting: null, openSettings: false, showUnmarked: false, openMonths: false, chartsOpen: false }; }
     reset();
 
     function cur() { return state.wallet.base_currency || 'RON'; }
@@ -312,6 +348,119 @@
           '. Coloana „+ / −” este diferenta fata de norma zilei; in weekend si de sarbatori norma este 0.'));
     }
 
+    // ---------------------------------------------------------------- situatia (luna curenta si soldul cumulat)
+    function monthName(ym) { return MONTHS[Number(ym.slice(5, 7)) - 1] + ' ' + ym.slice(0, 4); }
+    function monthShort(ym) { return MONTHS[Number(ym.slice(5, 7)) - 1].slice(0, 3) + ' ' + ym.slice(2, 4); }
+    function lei(v) { return ctx.nf2.format(v) + ' ' + cur(); }
+    function summaryCard() {
+      var t = ctx.today(), h = history(p.days, p.settings, t), first = firstDate(p.days);
+      var now = h.filter(function (m) { return m.ym === t.slice(0, 7); })[0] || { totals: monthStats(p.days, p.settings, t.slice(0, 7), t).totals };
+      var m = now.totals, cumulative = h.length ? h[h.length - 1].cumulative : 0, un = unmarkedDays(p.days, t);
+      var tile = function (k, v, s) { return el('div', { class: 'tile' }, el('div', { class: 'k' }, k), el('div', { class: 'v' }, v), s ? el('div', { class: 's' }, s) : null); };
+      return el('section', { class: 'card', id: 'situatia' },
+        el('h2', null, 'Situatia: ' + monthName(t.slice(0, 7))),
+        el('div', { class: 'tiles' },
+          tile('Pontat luna aceasta', formatDuration(m.worked), m.workDays + (m.workDays === 1 ? ' zi' : ' zile') + ' · norma lor ' + formatDuration(m.norm)),
+          tile('Soldul lunii', m.balance ? signed(m.balance) : '0:00', 'suplimentar ' + formatDuration(m.extra) + ' · lipsa ' + formatDuration(m.missing)),
+          tile('Sold cumulat', cumulative ? signed(cumulative) : '0:00', first ? 'de la ' + dayText(first) : 'nicio zi pontata inca'),
+          tile('Zile nepontate', String(un.length), un.length ? el('button', { type: 'button', 'aria-expanded': p.showUnmarked ? 'true' : 'false',
+            onclick: function () { p.showUnmarked = !p.showUnmarked; render(); } }, p.showUnmarked ? 'Ascunde lista' : 'Arata-le') : 'esti la zi'),
+          m.hasRate ? tile('Venit luna aceasta (' + cur() + ')', ctx.nf2.format(m.income), 'asteptat pe toata luna: ' + lei(m.expected) + (m.bonus ? ' · din care spor ' + lei(m.bonus) : '')) : null),
+        p.showUnmarked && un.length ? el('div', { id: 'nepontate' },
+          el('p', { class: 'muted' }, 'Zile lucratoare fara pontaj si fara „zi libera”, de la prima zi pontata pana ieri. Atinge o zi ca sa o pontezi sau sa o marchezi libera.'),
+          el('div', { class: 'chips' }, un.slice().reverse().slice(0, 120).map(function (d) {
+            return el('button', { type: 'button', class: 'chip toggle', 'aria-label': 'Ponteaza: ' + dayText(d), onclick: function () { openForm(d); } }, DOW[toDate(d).getDay()] + ' ' + dayText(d));
+          })),
+          un.length > 120 ? el('p', { class: 'muted' }, 'Sunt aratate cele mai noi 120 din ' + un.length + '.') : null) : null);
+    }
+
+    // ---------------------------------------------------------------- pe luni
+    function monthsCard() {
+      var h = history(p.days, p.settings, ctx.today()).slice().reverse();
+      var money = h.some(function (m) { return m.totals.hasRate; });
+      var th = function (text, num) { return el('th', { scope: 'col', class: num ? 'n' : null }, text); };
+      var bal = function (v) { return el('td', { class: 'n' + (v < 0 ? ' neg' : '') }, v ? signed(v) : '0:00'); };
+      return el('section', { class: 'card', id: 'pe-luni' }, el('details', { open: p.openMonths || null, ontoggle: function (ev) { p.openMonths = ev.target.open; } },
+        el('summary', null, el('strong', null, 'Pe luni'), ' (' + h.length + ')'),
+        el('div', { class: 'scroll' }, el('table', null,
+          el('thead', null, el('tr', null, th('Luna'), th('Pontate', 1), th('Libere', 1), th('Nepontate', 1), th('Timp', 1), th('Norma', 1), th('Suplimentar', 1), th('Lipsa', 1),
+            th('Soldul lunii', 1), th('Sold cumulat', 1), money ? th('Venit (' + cur() + ')', 1) : null, money ? th('Asteptat', 1) : null)),
+          el('tbody', null, h.map(function (m) {
+            var t = m.totals, n = function (v) { return el('td', { class: 'n' }, v); };
+            return el('tr', null,
+              el('td', null, el('button', { type: 'button', 'aria-label': 'Arata luna ' + monthName(m.ym), onclick: function () { p.month = m.ym; render(); toTop('luna'); } }, monthName(m.ym))),
+              n(t.workDays), n(t.offDays), n(t.unmarked), n(formatDuration(t.worked)), n(formatDuration(t.norm)), n(formatDuration(t.extra)), n(formatDuration(t.missing)),
+              bal(t.balance), bal(m.cumulative), money ? n(t.hasRate ? ctx.nf2.format(t.income) : '-') : null, money ? n(t.hasRate ? ctx.nf2.format(t.expected) : '-') : null);
+          })))),
+        el('p', { class: 'muted' }, 'Norma este a zilelor pontate. Soldul = suplimentar − lipsa; zilele nepontate nu intra in sold. ' +
+          (money ? 'Venitul = timpul pontat x tariful perioadei (plus sporul, daca e peste 100%); cel asteptat = zilele lucratoare ale lunii, fara cele libere, x norma x tarif.' : ''))));
+    }
+
+    // ---------------------------------------------------------------- grafice
+    function chartsCard() {
+      var C = B.charts;
+      if (!C) return null;
+      if (!p.days.length) {
+        return el('section', { class: 'card', id: 'grafice' }, el('h2', null, 'Grafice'), el('p', { class: 'muted' }, 'Graficele apar dupa prima zi pontata.'));
+      }
+      var t = ctx.today(), ym = p.month || t.slice(0, 7), h = history(p.days, p.settings, t);
+      var hours = function (min) { return Math.round(min / 60 * 100) / 100; };
+      var asTime = function (v) { return formatDuration(Math.round(v * 60)); };
+      var asBalance = function (v) { return v ? signed(Math.round(v * 60)) : '0:00'; };
+      var legendTime = [{ name: 'Pana la norma', color: C.COLORS[0] }, { name: 'Suplimentar', color: C.COLORS[1] }];
+      var parts = [];
+
+      // 1. timpul pe zile, in luna aratata mai sus
+      var rows = monthStats(p.days, p.settings, ym, t).rows, worked = rows.filter(function (r) { return r.entry && r.entry.kind === 'work'; });
+      parts.push(el('div', null, el('h3', null, 'Timpul pe zile: ' + monthName(ym)),
+        worked.length ? [C.legend(legendTime),
+          C.columns({ title: 'Timpul pontat pe zile, ' + monthName(ym), labels: rows.map(function (r) { return r.date.slice(8); }), mode: 'stacked', unit: 'ore', format: asTime,
+            tipTitle: function (i) { return DOW[rows[i].info.dow] + ' ' + dayText(rows[i].date); },
+            series: [{ name: 'Pana la norma', color: C.COLORS[0], values: rows.map(function (r) { return r.entry && r.entry.kind === 'work' ? hours(Math.min(r.calc.minutes, r.calc.norm)) : 0; }) },
+              { name: 'Suplimentar', color: C.COLORS[1], values: rows.map(function (r) { return r.entry && r.entry.kind === 'work' ? hours(Math.max(0, r.calc.diff)) : 0; }) }] }),
+          C.tableView(['Ziua', 'Timp', 'Norma', '+ / −'], worked.map(function (r) {
+            return [DOW[r.info.dow] + ' ' + dayText(r.date), formatDuration(r.calc.minutes), formatDuration(r.calc.norm), r.calc.diff ? signed(r.calc.diff) : '0:00'];
+          }))] : el('p', { class: 'muted' }, 'Nicio zi pontata in aceasta luna. Luna se alege din cardul „Luna” sau din „Pe luni”.')));
+
+      // 2. timpul pe luni
+      parts.push(el('div', null, el('h3', null, 'Timpul pe luni'), C.legend(legendTime),
+        C.columns({ title: 'Timpul pontat pe luni', labels: h.map(function (m) { return monthShort(m.ym); }), mode: 'stacked', unit: 'ore', format: asTime,
+          tipTitle: function (i) { return monthName(h[i].ym); },
+          series: [{ name: 'Pana la norma', color: C.COLORS[0], values: h.map(function (m) { return hours(m.totals.worked - m.totals.extra); }) },
+            { name: 'Suplimentar', color: C.COLORS[1], values: h.map(function (m) { return hours(m.totals.extra); }) }] }),
+        C.tableView(['Luna', 'Timp', 'Din care suplimentar', 'Lipsa'], h.map(function (m) {
+          return [monthName(m.ym), formatDuration(m.totals.worked), formatDuration(m.totals.extra), formatDuration(m.totals.missing)];
+        }))));
+
+      // 3. soldul cumulat (suplimentar - lipsa), la sfarsitul fiecarei luni
+      parts.push(el('div', null, el('h3', null, 'Soldul cumulat de suplimentar'),
+        C.lines({ title: 'Soldul cumulat, la sfarsitul fiecarei luni', labels: h.map(function (m) { return monthShort(m.ym); }), unit: 'ore', format: asBalance,
+          tipTitle: function (i) { return monthName(h[i].ym); },
+          series: [{ name: 'Sold cumulat', color: C.COLORS[0], values: h.map(function (m) { return hours(m.cumulative); }) }] }),
+        C.tableView(['Luna', 'Soldul lunii', 'Sold cumulat'], h.map(function (m) {
+          return [monthName(m.ym), m.totals.balance ? signed(m.totals.balance) : '0:00', m.cumulative ? signed(m.cumulative) : '0:00'];
+        }))));
+
+      // 4. venitul pe luni, doar cand exista tarif
+      if (h.some(function (m) { return m.totals.hasRate; })) {
+        var legendMoney = [{ name: 'Realizat', color: C.COLORS[0] }, { name: 'Asteptat', color: C.COLORS[1] }];
+        parts.push(el('div', null, el('h3', null, 'Venitul pe luni: realizat si asteptat'), C.legend(legendMoney),
+          C.columns({ title: 'Venitul pe luni', labels: h.map(function (m) { return monthShort(m.ym); }), mode: 'grouped', unit: cur(),
+            tipTitle: function (i) { return monthName(h[i].ym); },
+            series: [{ name: 'Realizat', color: C.COLORS[0], values: h.map(function (m) { return m.totals.income; }) },
+              { name: 'Asteptat', color: C.COLORS[1], values: h.map(function (m) { return m.totals.expected; }) }] }),
+          C.tableView(['Luna', 'Realizat', 'Asteptat', 'Diferenta'], h.map(function (m) {
+            var d = round2(m.totals.income - m.totals.expected);
+            return [monthName(m.ym), ctx.nf2.format(m.totals.income), ctx.nf2.format(m.totals.expected), (d > 0 ? '+' : '') + ctx.nf2.format(d)];
+          }))));
+      }
+
+      return el('section', { class: 'card', id: 'grafice' }, el('details', { open: p.chartsOpen || null, ontoggle: function (ev) { p.chartsOpen = ev.target.open; } },
+        el('summary', null, el('strong', null, 'Grafice')),
+        el('p', { class: 'muted' }, 'Primul grafic arata luna aleasa in cardul „Luna”. Sumele din graficul de venit sunt rotunjite la leu; tabelele au valorile exacte.'),
+        parts));
+    }
+
     // ---------------------------------------------------------------- configurarea (perioade)
     function settingsCard() {
       var admin = isAdmin(), list = p.settings, u = cur();
@@ -403,13 +552,13 @@
     }
 
     function view() {
-      return [ctx.walletBar(), state.showPassword ? ctx.passwordCard() : null, todayCard(), monthCard(), settingsCard(), ctx.membersCard(), journalCard(), dangerCard()];
+      return [ctx.walletBar(), state.showPassword ? ctx.passwordCard() : null, todayCard(), summaryCard(), monthCard(), monthsCard(), chartsCard(), settingsCard(), ctx.membersCard(), journalCard(), dangerCard()];
     }
 
     return { load: load, view: view, reset: reset };
   }
 
   B.pontaj = { parseDuration: parseDuration, formatDuration: formatDuration, signed: signed, timeToMin: timeToMin, minToTime: minToTime, hhmm: hhmm,
-    easter: easter, holidays: holidays, dayInfo: dayInfo, settingsFor: settingsFor, calcDay: calcDay, unmarkedDays: unmarkedDays, monthView: monthView,
+    easter: easter, holidays: holidays, dayInfo: dayInfo, settingsFor: settingsFor, calcDay: calcDay, unmarkedDays: unmarkedDays, monthView: monthView, monthStats: monthStats, history: history,
     addDays: addDays, reasonName: reasonName, OFF_REASONS: OFF_REASONS, screen: screen };
 })(window.Buget = window.Buget || {});

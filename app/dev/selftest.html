@@ -388,6 +388,23 @@
         check('pontaj: fara nicio zi pontata nu exista zile nepontate', P.unmarkedDays([], '2026-12-15').length === 0 && P.monthView([], settings, '2026-12', '2026-12-15').totals.unmarked === 0);
         check('pontaj: de sarbatori norma este 0', P.calcDay(w('2026-12-01', 60), settings[1], P.dayInfo('2026-12-01')).diff === 60);
 
+        // banii: tarif 60 pana pe 9 dec, apoi 90 cu spor 150%
+        var paid = [{ id: 's1', valid_from: '2026-11-01', day_minutes: 240, hourly_rate: 60, overtime_percent: 100 },
+          { id: 's2', valid_from: '2026-12-10', day_minutes: 360, hourly_rate: 90, overtime_percent: 150 }];
+        var ms = P.monthStats(days, paid, '2026-12', '2026-12-15').totals;
+        check('pontaj: venitul realizat = timpul fiecarei zile x tariful perioadei ei (14 ore x 60 + 10 ore x 90)', ms.hasRate && ms.income === 1740 && ms.bonus === 0, j([ms.income, ms.bonus]));
+        check('pontaj: venitul asteptat = zilele lucratoare de la prima zi pontata, fara cea libera si fara Craciun (5 x 4 x 60 + 15 x 6 x 90)', ms.expected === 9300, ms.expected);
+        var days2 = days.slice(0, 5).concat([w('2026-12-10', 480), w('2026-12-11', 300)]);
+        var ms2 = P.monthStats(days2, paid, '2026-12', '2026-12-15').totals;
+        check('pontaj: sporul se plateste pe soldul pozitiv al lunii (+2:00 si −1:00 la 150% = o ora x 90 x 50%)', ms2.bonus === 45 && ms2.income === 840 + 13 * 90 + 45, j([ms2.income, ms2.bonus]));
+        var noRate = P.monthStats(days, settings, '2026-12', '2026-12-15').totals;
+        check('pontaj: fara tarif nu exista venit', !noRate.hasRate && noRate.income === 0 && noRate.expected === 0);
+        var hist = P.history([w('2026-10-30', 300), w('2026-11-30', 60)].concat(days), paid, '2026-12-15');
+        check('pontaj: lunile de la prima zi pontata, cu soldul cumulat (oct +1:00, nov +1:00 de Sfantul Andrei, dec 0)',
+          hist.map(function (m) { return m.ym + ' ' + m.totals.balance + ' ' + m.cumulative; }).join() === '2026-10 60 60,2026-11 60 120,2026-12 0 120', hist.map(function (m) { return m.ym + ' ' + m.totals.balance + ' ' + m.cumulative; }).join());
+        check('pontaj: luna fara nicio zi pontata apare cu zilele ei nepontate', hist[1].totals.workDays === 1 && hist[1].totals.unmarked === 20, hist[1].totals.unmarked);
+        check('pontaj: fara zile, istoricul are doar luna curenta', P.history([], paid, '2026-12-15').length === 1);
+
         // jurnalul: frazele pentru zile si configurari
         var J = B.jurnal, id = 0;
         var row = function (sec, user, table, action, o, n) {
