@@ -18,7 +18,7 @@ Analiza xlsx-ului, cerintele, modelul de domeniu si deciziile sunt documente de 
 | `app/` | aplicatia: analiza foii xlsx si portofelul pe Supabase (`app/README.md`) |
 | `docs/agent-instructions.md` | cum se lucreaza in acest repo (reguli, conventii, reluarea unei sesiuni) |
 | `supabase/migrations/` | schema bazei si regulile de acces, cate un fisier numerotat |
-| `D:\work\ses\buget\` | repo **privat**, separat, nepublicat: jurnalele de sesiune, `prompturi.md` si, in `work\`, documentele de lucru (decizii, cerinte, analiza xlsx-ului, modelul de domeniu) |
+| `D:\work\ses\buget\` | in repo-ul **privat** `D:\work\ses\`, separat, nepublicat: jurnalele de sesiune, `prompturi.md` si, in `work\`, documentele de lucru (decizii, cerinte, analiza xlsx-ului, modelul de domeniu) |
 | `data/private/` | date personale: xlsx-ul si dump-urile lui. **Ignorat de git, nu se comite niciodata.** |
 | `tools/xlsx-dump/` | parser PowerShell pentru xlsx (fara Excel / Python / node) + interogari awk |
 

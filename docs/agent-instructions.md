@@ -3,10 +3,11 @@
 Fisier citit la inceputul oricarei sesiuni, impreuna cu `D:\work\ses\buget\work\intrebari-deschise.md`.
 `CLAUDE.md` din radacina este doar un pointer spre acest fisier.
 
-**Documentele de lucru nu sunt in acest repo** (repo-ul e public). Din 2026-12-15 stau in `D:\work\ses\buget\`, un
-repo git **privat**, separat: jurnalele de sesiune si `prompturi.md` in radacina lui, iar in `work\` documentele
-`intrebari-deschise.md`, `cerinte.md`, `analiza-chelt.md` si `model-domeniu.md`. Le citesti si le scrii acolo, cu caile
-complete; din acest repo nu se leaga spre ele. Commit-urile in repo-ul privat le face tot utilizatorul.
+**Documentele de lucru nu sunt in acest repo** (repo-ul e public). Din 2026-12-15 stau in repo-ul git **privat**,
+separat, `D:\work\ses\` (cate un folder pe proiect). Pentru acest proiect, in `D:\work\ses\buget\`: jurnalele de
+sesiune si `prompturi.md`, iar in `work\` documentele `intrebari-deschise.md`, `cerinte.md`, `analiza-chelt.md` si
+`model-domeniu.md`. Le citesti si le scrii acolo, cu caile complete; din acest repo nu se leaga spre ele.
+Commit-urile in repo-ul privat le face tot utilizatorul.
 
 ## Ce este proiectul
 Aplicatie de buget personal / familial care inlocuieste `chelt.xlsx` (tinut manual din ian 2019). Detalii:
