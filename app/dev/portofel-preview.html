@@ -204,6 +204,7 @@
   <script src="../js/xlsxwrite.js"></script>
   <script src="../js/export.js"></script>
   <script src="../js/exportgrup.js"></script>
+  <script src="../js/exportpontaj.js"></script>
   <script src="../js/demo.js"></script>
   <script src="../js/charts.js"></script>
   <script src="../js/jurnal.js"></script>
@@ -283,6 +284,13 @@
         if (q.has('nepontate')) document.querySelector('#situatia .tile button').click();
         if (q.has('situatia')) only('situatia');
         if (q.has('peluni')) { document.querySelector('#pe-luni summary').click(); only('pe-luni'); }
+        // ?pontaj&exporta: cardul de export deschis si butonul apasat (fisierul nu se salveaza); rezultatul in data-export
+        if (q.has('exporta')) {
+          HTMLAnchorElement.prototype.click = function () { if (!this.download) return; document.body.setAttribute('data-fisier', this.download); };
+          document.querySelector('#export summary').click(); only('export');
+          document.querySelector('#export button.primary').click();
+          setTimeout(function () { document.body.setAttribute('data-export', document.querySelector('#export [role="status"]').textContent); }, 1500);
+        }
         if (q.has('grafice')) { document.querySelector('#grafice summary').click(); only('grafice'); }
         if (q.has('configurare')) { document.querySelector('#configurare summary').click(); document.querySelector('#configurare p > button').click(); only('configurare'); }
         // ?pontaj&membri: cardul comun de membri, deschis de regula generala de mai jos

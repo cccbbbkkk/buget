@@ -21,6 +21,7 @@
   <script src="../js/xlsxwrite.js"></script>
   <script src="../js/export.js"></script>
   <script src="../js/exportgrup.js"></script>
+  <script src="../js/exportpontaj.js"></script>
   <script src="../js/jurnal.js"></script>
   <script src="../js/grup.js"></script>
   <script src="../js/pontaj.js"></script>
@@ -152,6 +153,73 @@
         check('jurnal: fara sfarsit de jurnal, ultima operatie (poate incompleta) nu se arata', !few.done && few.ops.length === 0, few.ops.length);
       }
       // Exportul grupului: un grup fictiv trece prin foi si prin scriitorul xlsx, apoi se citeste inapoi.
+      // Exportul pontajului: un portofel de timp fictiv, citit inapoi din xlsx (valori si formatele de durata / ora).
+      async function timeExportCheck() {
+        var at = function (d) { return d + 'T15:00:00Z'; };
+        var day = function (id, date, minutes, extra) {
+          return Object.assign({ id: id, date: date, kind: 'work', minutes: minutes, start_time: null, end_time: null, off_reason: null, note: null,
+            created_by: 'u-1', updated_by: null, created_at: at(date), updated_at: at(date), deleted_at: null }, extra || {});
+        };
+        var data = {
+          members: [{ user_id: 'u-1', display_name: 'Ana', role: 'admin', created_at: '2026-12-01T09:00:00Z' },
+            { user_id: 'u-2', display_name: 'Dan', role: 'member', created_at: '2026-12-01T19:00:00Z' }],
+          settings: [{ id: 's1', valid_from: '2026-12-01', day_minutes: 240, hourly_rate: 50, overtime_percent: 100, start_time: '10:00:00', created_by: 'u-1', updated_by: null, created_at: at('2026-12-01'), updated_at: at('2026-12-01') },
+            { id: 's2', valid_from: '2026-12-10', day_minutes: 360, hourly_rate: 60, overtime_percent: 150, start_time: '09:00:00', created_by: 'u-1', updated_by: null, created_at: at('2026-12-10'), updated_at: at('2026-12-10') }],
+          days: [day('d1', '2026-12-02', 240, { start_time: '10:00:00', end_time: '14:00:00' }),
+            day('d2', '2026-12-03', 200, { start_time: '10:00:00', end_time: '13:20:00', note: '=1+1', updated_by: 'u-2' }),
+            day('d3', '2026-12-05', 120),
+            day('d4', '2026-12-07', 0, { kind: 'off', off_reason: 'leave' }),
+            day('d5', '2026-12-08', 999, { deleted_at: '2026-12-08T16:00:00Z' }),
+            day('d6', '2026-12-10', 300),
+            day('d7', '2026-12-11', 480, { updated_by: 'u-vechi' })],
+          invites: [{ id: 'i1', display_name: 'Mara', created_at: '2026-12-12T10:00:00Z' }],
+          audit: [{ id: 1, at: '2026-12-12T10:00:00Z', user_id: 'u-1', table_name: 'wallet_invites', action: 'insert', row_id: 'i1', old_row: null,
+            new_row: { id: 'i1', wallet_id: 'w', email: 'mara@exemplu.ro', display_name: 'Mara' } },
+            { id: 2, at: '2026-12-02T15:00:00Z', user_id: 'u-1', table_name: 'time_days', action: 'insert', row_id: 'd1', old_row: null, new_row: { id: 'd1', minutes: 240 } }]
+        };
+        var meta = { walletName: 'Pontaj 2026', currency: 'RON', exportedAt: Date.UTC(2026, 11, 15, 12), exportedBy: 'Ana', version: 'abc1234' };
+        var sheets = B.timeExport.sheets(data, meta);
+        check('export pontaj: foile', sheets.map(function (s) { return s.name; }).join() === 'Despre,Zile,Luni,Zile nepontate,Configurari,Membri,Jurnal');
+        var blob = await B.xlsxWrite.build(sheets), buf = await blob.arrayBuffer(), K = B.xlsx.key;
+        var v = function (wb, r, c) { var x = wb.cells.get(K(r, c)); return x ? x.v : null; };
+        var min = function (x) { return x === null ? null : Math.round(x * 1440); }; // durata Excel -> minute
+        var zi = await B.xlsx.readWorkbook(buf, 'Zile');
+        check('export pontaj: un rand pe zi, si cel sters', zi.sheetNames.length === 7 && zi.maxRow === 8, zi.maxRow);
+        check('export pontaj: ziua obisnuita (timp 4:00 ca durata, 4 ore zecimal, 10:00 - 14:00, norma, venit)', v(zi, 2, 2) === 'miercuri' && v(zi, 2, 3) === 'Lucrata' &&
+          min(v(zi, 2, 5)) === 240 && v(zi, 2, 6) === 4 && min(v(zi, 2, 7)) === 600 && min(v(zi, 2, 8)) === 840 && min(v(zi, 2, 9)) === 240 &&
+          v(zi, 2, 10) === 0 && v(zi, 2, 11) === 0 && v(zi, 2, 12) === 50 && v(zi, 2, 13) === 200, [v(zi, 2, 5), v(zi, 2, 7), v(zi, 2, 13)].join());
+        check('export pontaj: lipsa 0:40, nota cu = ramane text, „modificat de”', min(v(zi, 3, 11)) === 40 && v(zi, 3, 13) === 166.67 && v(zi, 3, 15) === '=1+1' &&
+          v(zi, 3, 17) === 'Dan' && v(zi, 8, 17) === 'fost membru' && zi.formulaCount === 0, [v(zi, 3, 11), v(zi, 3, 13)].join());
+        check('export pontaj: sambata are norma 0, totul suplimentar', min(v(zi, 4, 9)) === 0 && min(v(zi, 4, 10)) === 120 && v(zi, 4, 14) === 'weekend');
+        check('export pontaj: ziua libera, cu motiv si fara timp', v(zi, 5, 3) === 'Libera' && v(zi, 5, 4) === 'concediu' && v(zi, 5, 5) === null && v(zi, 5, 9) === null);
+        check('export pontaj: pontajul sters ramane, fara calcule', v(zi, 6, 6) === 16.65 && v(zi, 6, 9) === null && v(zi, 6, 13) === null && typeof v(zi, 6, 20) === 'number');
+        check('export pontaj: ziua din perioada noua (norma 6:00, tarif 60)', min(v(zi, 7, 9)) === 360 && min(v(zi, 7, 11)) === 60 && v(zi, 7, 12) === 60 && v(zi, 7, 13) === 300);
+        var lu = await B.xlsx.readWorkbook(buf, 'Luni');
+        check('export pontaj: luna (timp 22:20, norma 20:00, +4:00 / −1:40, sold 2,33 ore, 4 nepontate)', lu.maxRow === 2 && v(lu, 2, 1) === 'decembrie 2026' &&
+          v(lu, 2, 2) === 5 && v(lu, 2, 3) === 1 && v(lu, 2, 4) === 4 && min(v(lu, 2, 5)) === 1340 && min(v(lu, 2, 6)) === 1200 && min(v(lu, 2, 7)) === 240 &&
+          min(v(lu, 2, 8)) === 100 && v(lu, 2, 9) === 2.33 && v(lu, 2, 10) === 2.33, [2, 3, 4, 5, 6, 7, 8, 9].map(function (c) { return v(lu, 2, c); }).join());
+        check('export pontaj: venitul lunii, cu spor pe soldul perioadei noi (30), si cel asteptat', v(lu, 2, 11) === 1276.67 && v(lu, 2, 12) === 30 && v(lu, 2, 13) === 6400,
+          [v(lu, 2, 11), v(lu, 2, 12), v(lu, 2, 13)].join());
+        var ne = await B.xlsx.readWorkbook(buf, 'Zile nepontate');
+        check('export pontaj: zilele nepontate (si ziua al carei pontaj a fost sters)', ne.maxRow === 5 && v(ne, 3, 2) === 'marti' &&
+          v(ne, 3, 1) === B.xlsxWrite.excelDate('2026-12-08') && v(ne, 5, 1) === B.xlsxWrite.excelDate('2026-12-14'), ne.maxRow);
+        var co = await B.xlsx.readWorkbook(buf, 'Configurari');
+        check('export pontaj: configurarile, cu „pana la” si intervalul', co.maxRow === 3 && v(co, 2, 2) === B.xlsxWrite.excelDate('2026-12-09') && v(co, 3, 2) === null &&
+          min(v(co, 2, 3)) === 240 && v(co, 3, 5) === 150 && min(v(co, 3, 6)) === 540 && min(v(co, 3, 7)) === 900);
+        var me = await B.xlsx.readWorkbook(buf, 'Membri');
+        check('export pontaj: membrii si invitatia (doar numele)', me.maxRow === 4 && v(me, 2, 2) === 'administrator' && v(me, 4, 1) === 'Mara' && v(me, 4, 2) === 'invitat, nu a intrat inca');
+        check('export pontaj: fara invitatii cand exporta un membru obisnuit', B.timeExport.sheets(Object.assign({}, data, { invites: null }), meta)[5].rows.length === 2);
+        check('export pontaj: fara adrese de e-mail (nici in jurnal)', !JSON.stringify(sheets).match(/@/));
+        var de = await B.xlsx.readWorkbook(buf, 'Despre'), about = {};
+        for (var r = 2; r <= de.maxRow; r++) about[v(de, r, 1)] = v(de, r, 2);
+        check('export pontaj: Despre', about['Portofel de timp'] === 'Pontaj 2026' && about['Zile pontate'] === '5' && about['Pontaje sterse'] === '1' &&
+          about['Timp pontat in total'] === '22:20' && about['Sold cumulat (suplimentar - lipsa)'] === '+2:20' && about['Venit realizat in total'] === '1276.67 RON', JSON.stringify(about).slice(0, 300));
+        // formatele: durata [h]:mm (stil 6) si ora hh:mm (stil 7), exact cele din styles.xml
+        var z = B.openZip(buf), styles = await z.text('xl/styles.xml'), xml = await z.text('xl/worksheets/sheet2.xml');
+        check('export pontaj: durata scrisa cu formatul [h]:mm, ora cu hh:mm', /numFmtId="166" formatCode="\[h\]:mm"/.test(styles) && /numFmtId="167" formatCode="hh:mm"/.test(styles) &&
+          /<cellXfs count="8">/.test(styles) && /<c r="E2" s="6">/.test(xml) && /<c r="G2" s="7">/.test(xml));
+        check('export pontaj: numele fisierului', B.exporter.fileName(meta.walletName, meta.exportedAt, 'pontaj') === 'pontaj-pontaj-2026-2026-12-15.xlsx');
+      }
       async function groupExportCheck() {
         var A = 'p-a', Bo = 'p-b', C = 'p-c';
         var data = {
@@ -537,6 +605,7 @@
         check('import: randurile de venit se unesc pe nume, fara zile si sume', groups.join('|') === 'ion|ion|cash|lichid depo ron|depo ron|retururi|retururi|cc eur|bonuri ana', groups.join('|'));
         await exportCheck();
         await groupExportCheck();
+        await timeExportCheck();
         await journalCheck();
         groupCheck();
         timeCheck();

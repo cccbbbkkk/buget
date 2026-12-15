@@ -518,6 +518,41 @@
           : el('p', { class: 'muted' }, 'Doar administratorul portofelului schimba configurarea.')));
     }
 
+    // ---------------------------------------------------------------- export in xlsx (orice membru)
+    function exportCard() {
+      if (!B.timeExport) return null;
+      var status = el('p', { class: 'muted', role: 'status' });
+      async function doExport(ev) {
+        if (state.busy) return;
+        var button = ev.target;
+        state.busy = true; button.disabled = true; message('');
+        try {
+          var v = B.version;
+          var res = await B.timeExport.run(db, state.wallet, {
+            isAdmin: isAdmin(),
+            exportedBy: state.member ? state.member.display_name : '',
+            version: v ? v.short + ' (' + v.message + ')' : null
+          }, function (text) { status.textContent = text; });
+          var url = URL.createObjectURL(res.blob);
+          var a = el('a', { href: url, download: res.fileName });
+          document.body.appendChild(a); a.click(); a.remove();
+          setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+          var d = res.data, gone = d.days.filter(function (x) { return x.deleted_at; }).length;
+          status.textContent = 'Am descarcat „' + res.fileName + '”: ' + d.days.length + ' zile' + (gone ? ' (din care ' + gone + ' sterse)' : '') + ', ' +
+            d.settings.length + (d.settings.length === 1 ? ' configurare, ' : ' configurari, ') + d.audit.length + ' linii de jurnal.';
+        } catch (err) {
+          status.textContent = '';
+          message('Exportul nu a reusit: ' + explain(err), true);
+        } finally { state.busy = false; button.disabled = false; }
+      }
+      return el('section', { class: 'card', id: 'export' }, el('details', null,
+        el('summary', null, el('strong', null, 'Export in xlsx')),
+        el('p', { class: 'muted' }, 'Descarca tot pontajul intr-un fisier Excel: zilele (cu norma, suplimentarul, lipsa si venitul fiecareia), lunile cu soldul cumulat, ' +
+          'zilele nepontate, configurarile, membrii si jurnalul. Intra si pontajele sterse (marcate „Sters la”). Adresele de e-mail nu intra in fisier.'),
+        el('p', null, el('button', { type: 'button', class: 'primary', onclick: doExport }, 'Descarca pontajul (.xlsx)')),
+        status));
+    }
+
     // ---------------------------------------------------------------- jurnal (js/jurnal.js), acelasi in orice fel de portofel
     function journalCard() {
       if (!B.jurnal) return null;
@@ -552,7 +587,7 @@
     }
 
     function view() {
-      return [ctx.walletBar(), state.showPassword ? ctx.passwordCard() : null, todayCard(), summaryCard(), monthCard(), monthsCard(), chartsCard(), settingsCard(), ctx.membersCard(), journalCard(), dangerCard()];
+      return [ctx.walletBar(), state.showPassword ? ctx.passwordCard() : null, todayCard(), summaryCard(), monthCard(), monthsCard(), chartsCard(), settingsCard(), ctx.membersCard(), exportCard(), journalCard(), dangerCard()];
     }
 
     return { load: load, view: view, reset: reset };
@@ -560,5 +595,5 @@
 
   B.pontaj = { parseDuration: parseDuration, formatDuration: formatDuration, signed: signed, timeToMin: timeToMin, minToTime: minToTime, hhmm: hhmm,
     easter: easter, holidays: holidays, dayInfo: dayInfo, settingsFor: settingsFor, calcDay: calcDay, unmarkedDays: unmarkedDays, monthView: monthView, monthStats: monthStats, history: history,
-    addDays: addDays, reasonName: reasonName, OFF_REASONS: OFF_REASONS, screen: screen };
+    addDays: addDays, reasonName: reasonName, DOW_LONG: DOW_LONG, MONTHS: MONTHS, OFF_REASONS: OFF_REASONS, screen: screen };
 })(window.Buget = window.Buget || {});

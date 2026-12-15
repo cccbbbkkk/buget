@@ -78,8 +78,17 @@
     if (isNaN(d)) return null;
     return (d.getTime() - d.getTimezoneOffset() * 60000) / 86400000 + 25569;
   }
-  // stilurile din styles.xml (vezi STYLES): 1 antet, 2 data, 3 data cu ora, 4 suma, 5 numar intreg
-  var STYLE = { date: 2, datetime: 3, num: 4, int: 5 };
+  // stilurile din styles.xml (vezi STYLES): 1 antet, 2 data, 3 data cu ora, 4 suma, 5 numar intreg, 6 durata ([h]:mm),
+  // 7 ora din zi (hh:mm)
+  var STYLE = { date: 2, datetime: 3, num: 4, int: 5, duration: 6, time: 7 };
+  // durata: minute (numar) -> fractiune de zi. O durata negativa ar aparea in Excel ca ##### si se scrie ca text („−1:30”).
+  function excelDuration(min) { return Number(min) / 1440; }
+  // ora din zi: „10:00” sau „10:00:00” -> fractiune de zi
+  function excelTime(v) {
+    var m = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(String(v));
+    return m ? (Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3] || 0)) / 86400 : null;
+  }
+  function durationText(min) { var a = Math.abs(Math.round(min)); return (min < 0 ? '−' : '') + Math.floor(a / 60) + ':' + ('0' + a % 60).slice(-2); }
 
   function cell(ref, type, v) {
     if (v === null || v === undefined || v === '') return '';
@@ -88,13 +97,22 @@
       if (serial === null) return cell(ref, 'text', v);
       return '<c r="' + ref + '" s="' + STYLE[type] + '"><v>' + serial + '</v></c>';
     }
+    if (type === 'duration' && isFinite(Number(v))) {
+      if (Number(v) < 0) return cell(ref, 'text', durationText(Number(v)));
+      return '<c r="' + ref + '" s="' + STYLE.duration + '"><v>' + excelDuration(v) + '</v></c>';
+    }
+    if (type === 'time') {
+      var t = excelTime(v);
+      if (t === null) return cell(ref, 'text', v);
+      return '<c r="' + ref + '" s="' + STYLE.time + '"><v>' + t + '</v></c>';
+    }
     if ((type === 'num' || type === 'int') && v !== '' && isFinite(Number(v))) {
       return '<c r="' + ref + '" s="' + STYLE[type] + '"><v>' + Number(v) + '</v></c>';
     }
     return '<c r="' + ref + '" t="inlineStr"><is><t xml:space="preserve">' + esc(v) + '</t></is></c>';
   }
 
-  // sheet: { name, columns: [{ title, type: text|num|int|date|datetime, width }], rows: [[...]] }
+  // sheet: { name, columns: [{ title, type: text|num|int|date|datetime|duration|time, width }], rows: [[...]] }
   function sheetXml(sheet) {
     var cols = sheet.columns, out = [];
     out.push('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',
@@ -120,18 +138,21 @@
 
   var STYLES = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
     '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
-    '<numFmts count="2"><numFmt numFmtId="164" formatCode="dd.mm.yyyy"/><numFmt numFmtId="165" formatCode="dd.mm.yyyy hh:mm"/></numFmts>' +
+    '<numFmts count="4"><numFmt numFmtId="164" formatCode="dd.mm.yyyy"/><numFmt numFmtId="165" formatCode="dd.mm.yyyy hh:mm"/>' +
+    '<numFmt numFmtId="166" formatCode="[h]:mm"/><numFmt numFmtId="167" formatCode="hh:mm"/></numFmts>' +
     '<fonts count="2"><font><sz val="11"/><name val="Calibri"/><family val="2"/></font><font><b/><sz val="11"/><name val="Calibri"/><family val="2"/></font></fonts>' +
     '<fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>' +
     '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>' +
     '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
-    '<cellXfs count="6">' +
+    '<cellXfs count="8">' +
     '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>' +
     '<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>' +
     '<xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>' +
     '<xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>' +
     '<xf numFmtId="4" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>' +
     '<xf numFmtId="1" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>' +
+    '<xf numFmtId="166" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>' +
+    '<xf numFmtId="167" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>' +
     '</cellXfs>' +
     '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>' +
     '</styleSheet>';
@@ -173,5 +194,5 @@
     return zip(files);
   }
 
-  B.xlsxWrite = { build: build, excelDate: excelDate, excelDateTime: excelDateTime };
+  B.xlsxWrite = { build: build, excelDate: excelDate, excelDateTime: excelDateTime, excelDuration: excelDuration, excelTime: excelTime };
 })(window.Buget = window.Buget || {});

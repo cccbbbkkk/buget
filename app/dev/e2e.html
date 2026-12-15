@@ -21,6 +21,7 @@
   <script src="../js/xlsxwrite.js"></script>
   <script src="../js/export.js"></script>
   <script src="../js/exportgrup.js"></script>
+  <script src="../js/exportpontaj.js"></script>
   <script src="../js/jurnal.js"></script>
   <script src="../js/grup.js"></script>
   <script src="../js/pontaj.js"></script>
@@ -555,6 +556,18 @@
           check('pontaj: istoricul unei zile (pontarea si corectura, cea mai noua sus)', tLines.length === 2 && /^Test a corectat pontajul din /.test(tLines[0]) && /timpul: 4:00 → 3:20/.test(tLines[0]) &&
             /^Test a pontat ziua de /.test(tLines[1]) && /timp: 4:00, interval 10:00 – 14:00/.test(tLines[1]), tLines.join(' // '));
 
+          // exportul: tot pontajul, citit in pagini mici, ajunge in fisier si se citeste inapoi
+          var tx = await B.timeExport.collect(db, tWallet, { isAdmin: true, pageSize: 2 });
+          var tAllDays = must(await db.from('time_days').select('id').eq('wallet_id', tWallet), 'toate zilele');
+          check('export pontaj: toate zilele (si cele sterse), configurarile si jurnalul', tx.days.length === tAllDays.length && tx.settings.length === 1 &&
+            tx.audit.length === (await tAudit()) && Array.isArray(tx.invites), [tx.days.length, tAllDays.length, tx.settings.length, tx.audit.length].join(' / '));
+          var txSheets = B.timeExport.sheets(tx, { walletName: 'test pontaj', currency: 'RON', exportedAt: Date.now() });
+          var txBuf = await (await B.xlsxWrite.build(txSheets)).arrayBuffer();
+          var txZile = await B.xlsx.readWorkbook(txBuf, 'Zile'), txRow = null;
+          for (var tr = 2; tr <= txZile.maxRow; tr++) { var c21 = txZile.cells.get(B.xlsx.key(tr, 21)); if (c21 && c21.v === td1) { txRow = tr; break; } }
+          check('export pontaj: 7 foi; ziua corectata are 3:20 in fisier', txZile.sheetNames.length === 7 && txZile.maxRow === tAllDays.length + 1 && !!txRow &&
+            Math.round(txZile.cells.get(B.xlsx.key(txRow, 5)).v * 1440) === 200, txRow ? 'randul ' + txRow : 'negasita');
+
           if (params.get('email2')) {
             var tu = (await db2.auth.getUser()).data.user;
             if (!tu) { var lt = await db2.auth.signInWithPassword({ email: params.get('email2'), password: params.get('password2') }); if (lt.error) throw new Error('login cont 2: ' + lt.error.message); tu = lt.data.user; }
@@ -567,6 +580,9 @@
             check('pontaj: membrul corecteaza pontajul facut de celalalt („modificat de” = el, „adaugat de” ramane)', !!tRow2 && tRow2.minutes === 210 && tRow2.updated_by === tu.id && tRow2.created_by === user.id, JSON.stringify(tRow2));
             var tDup2 = await tsave(db2, crypto.randomUUID(), day(-3), 'work', 30);
             check('pontaj: nici membrul nu poate adauga un al doilea pontaj in aceeasi zi', !!tDup2.error);
+            var tx2 = await B.timeExport.collect(db2, tWallet, { isAdmin: false });
+            check('export pontaj: membrul obisnuit exporta aceleasi zile, fara invitatii', tx2.days.length === tAllDays.length && tx2.invites === null &&
+              !JSON.stringify(B.timeExport.sheets(tx2, { walletName: 'test pontaj', exportedAt: Date.now() })).match(/@/), tx2.days.length);
             must(await db2.rpc('delete_time_day', { p_id: td3 }), 'stergere de contul 2');
             var tSetGuest = await db2.rpc('save_time_settings', { p_wallet: tWallet, p_id: null, p_valid_from: day(20), p_day_minutes: 60, p_hourly_rate: null, p_overtime_percent: 100, p_start_time: null });
             var tDelGuest = await db2.rpc('delete_time_wallet', { p_wallet: tWallet });

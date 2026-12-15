@@ -53,6 +53,7 @@ Daca ceva nu este recunoscut, tabul „Verificari” spune ce lipseste.
 | `js/charts.js` | graficele (SVG, fara biblioteci), folosite si de portofel; culorile sunt variabilele `--s1..--s8` din `css/app.css` |
 | `js/exportgrup.js` | exportul portofelului de grup in .xlsx: cheltuielile cu partea fiecaruia pe coloane, partile, soldurile si „cine cui da”, participantii, lista pozelor, jurnalul |
 | `js/grup.js` | portofelul de grup (cheltuieli impartite cu prietenii): impartirea, soldurile, rambursarile propuse, filtrul „doar ale mele”, sortarea si ecranul lui |
+| `js/exportpontaj.js` | exportul portofelului de timp in .xlsx: zilele (cu norma, suplimentarul, lipsa, venitul), lunile cu soldul cumulat, zilele nepontate, configurarile, membrii, jurnalul |
 | `js/pontaj.js` | portofelul de timp (pontaj): durate, sarbatori legale, perioada de configurare a unei zile, suplimentar / lipsa, luna zi cu zi si ecranul lui |
 | `js/jurnal.js` | cardul „Jurnal”, acelasi in orice fel de portofel: randurile din `audit_log` stranse in operatii si spuse in cuvinte, cate 15, cele mai noi sus; „Istoric” pe o miscare |
 | `js/ui.js` | interfata |
@@ -86,9 +87,11 @@ scris ca 3:20, interval de la - pana la, nota) ori marca „zi libera”. Norma 
 precompletat stau in configurari cu istoric („valabila de la”); suplimentarul / lipsa unei zile se calculeaza in pagina, cu
 perioada in care cade data ei. Weekendul si sarbatorile legale (calculate in cod, cu Pastele ortodox) nu au norma. Orice
 membru ponteaza si corecteaza; configurarea si membrii tin de administrator. Cardul „Situatia” arata luna curenta (timp, sold, sold cumulat, zile nepontate, venit realizat si asteptat), „Pe luni” are un rand
-pe luna, iar „Grafice” timpul pe zile si pe luni, soldul cumulat si venitul. Exportul urmeaza.
+pe luna, iar „Grafice” timpul pe zile si pe luni, soldul cumulat si venitul. Exportul in xlsx (`js/exportpontaj.js`, orice
+membru) are foile Despre, Zile, Luni, Zile nepontate, Configurari, Membri, Jurnal; duratele sunt durate Excel (`[h]:mm`),
+soldurile ore cu zecimale, fara adrese de e-mail.
 Previzualizare: `dev/portofel-preview.html?pontaj` (`&azi`, `&formular`, `&corectez`, `&liber`, `&luna`, `&situatia`, `&nepontate`, `&peluni`, `&grafice`, `&configurare`,
-`&membri`, `&jurnal`, `&istoric`, `&nou`, `&tastez`, `&latime&ingust`).
+`&membri`, `&exporta`, `&jurnal`, `&istoric`, `&nou`, `&tastez`, `&latime&ingust`).
 
 Orice portofel are cardul **Jurnal** (`js/jurnal.js`): cine, cand si ce a schimbat, in cuvinte (de ex. „Dan a corectat
 cheltuiala „Cina”: suma 448,00 → 486,50; parti: ...”), cate 15 operatii, cu „Mai multe”. Randurile scrise in aceeasi
