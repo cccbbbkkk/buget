@@ -252,29 +252,42 @@
   }
 
   // Citeste tot portofelul. Baza intoarce cel mult 1000 de randuri pe cerere, deci tabelele mari se citesc in pagini.
+  // Prima pagina spune si cate randuri sunt in total; celelalte pagini se cer apoi toate deodata, nu una dupa alta.
+  // make(count) construieste cererea; cu count = true cere si numarul total de randuri.
   async function pages(make, what, onProgress, pageSize) {
-    var out = [], size = pageSize || PAGE;
-    for (var from = 0; ; from += size) {
-      var res = await make().range(from, from + size - 1);
+    var size = pageSize || PAGE, got = 0;
+    async function page(i, count) {
+      var res = await make(count).range(i * size, (i + 1) * size - 1);
       if (res.error) throw new Error(what + ': ' + res.error.message);
-      out = out.concat(res.data);
-      if (onProgress) onProgress(out.length);
-      if (res.data.length < size) return out;
+      got += res.data.length;
+      if (onProgress) onProgress(got);
+      return res;
     }
+    var first = await page(0, true);
+    if (first.data.length < size) return first.data;
+    var n = typeof first.count === 'number' ? Math.max(1, Math.ceil(first.count / size)) : 1, rest = [];
+    for (var i = 1; i < n; i++) rest.push(page(i, false));
+    var parts = [first].concat(await Promise.all(rest)).map(function (r) { return r.data; });
+    // daca s-au adaugat randuri intre timp (ultima pagina plina), se citeste mai departe, pagina cu pagina
+    for (var j = n; parts[parts.length - 1].length === size; j++) parts.push((await page(j, false)).data);
+    return [].concat.apply([], parts);
   }
   async function load(db, walletId, onProgress, pageSize) {
     function one(res, what) { if (res.error) throw new Error(what + ': ' + res.error.message); return res.data; }
-    var accounts = one(await db.from('accounts').select('id, name, currency, active, deleted_at').eq('wallet_id', walletId).order('sort_order').order('name'), 'conturi');
-    var categories = one(await db.from('categories').select('id, name, kind, sort_order, active').eq('wallet_id', walletId), 'categorii');
-    var transactions = await pages(function () {
-      return db.from('transactions').select('id, kind, date, amount, tip, merchant, note, account_id, to_account_id, category_id, import_ref, created_at')
-        .eq('wallet_id', walletId).is('deleted_at', null).order('date').order('id');
-    }, 'miscari', onProgress, pageSize);
-    var snapshots = await pages(function () {
-      return db.from('balance_snapshots').select('id, month, kind, label, amount, expected, sort_order, import_ref')
-        .eq('wallet_id', walletId).order('month').order('id');
-    }, 'constatari lunare', null, pageSize);
-    return { accounts: accounts, categories: categories, transactions: transactions, snapshots: snapshots };
+    var count = function (yes) { return yes ? { count: 'exact' } : undefined; };
+    var all = await Promise.all([
+      db.from('accounts').select('id, name, currency, active, deleted_at').eq('wallet_id', walletId).order('sort_order').order('name'),
+      db.from('categories').select('id, name, kind, sort_order, active').eq('wallet_id', walletId),
+      pages(function (c) {
+        return db.from('transactions').select('id, kind, date, amount, tip, merchant, note, account_id, to_account_id, category_id, import_ref, created_at', count(c))
+          .eq('wallet_id', walletId).is('deleted_at', null).order('date').order('id');
+      }, 'miscari', onProgress, pageSize),
+      pages(function (c) {
+        return db.from('balance_snapshots').select('id, month, kind, label, amount, expected, sort_order, import_ref', count(c))
+          .eq('wallet_id', walletId).order('month').order('id');
+      }, 'constatari lunare', null, pageSize)
+    ]);
+    return { accounts: one(all[0], 'conturi'), categories: one(all[1], 'categorii'), transactions: all[2], snapshots: all[3] };
   }
 
   B.bridge = { build: build, load: load };

@@ -72,6 +72,7 @@
       if (!window.supabase || !B.config || !B.bridge) throw new Error('pagina nu are legatura cu baza de date');
       walletDb = walletDb || window.supabase.createClient(B.config.supabaseUrl, B.config.supabaseKey);
       say('Citesc portofelul...');
+      var t0 = performance.now();
       var session = await walletDb.auth.getSession();
       var user = session.data && session.data.session ? session.data.session.user : null;
       if (!user) { say(''); showError('Nu esti autentificat. Deschide intai pagina „Portofel”, intra in cont, apoi revino aici.'); return; }
@@ -84,12 +85,17 @@
       var saved = null;
       try { saved = window.localStorage.getItem('buget-portofel'); } catch (e) { /* fara stocare locala */ }
       var wallet = (members.data.filter(function (m) { return m.wallet_id === saved; })[0] || members.data[0]).wallets;
+      var t1 = performance.now();
       var raw = await B.bridge.load(walletDb, wallet.id, function (n) { say('Citesc portofelul: ' + nf0.format(n) + ' miscari...'); });
+      var t2 = performance.now();
       state.wallet = { id: wallet.id, name: wallet.name, raw: raw };
       state.edit = null; state.editMsg = '';
       var d = buildWallet();
       say('');
       setDataset(d, walletTitle(d));
+      // cat a durat intrarea, afisat langa numele portofelului: sesiunea, miscarile din baza, calculul si desenul
+      state.wallet.timing = { session: t1 - t0, read: t2 - t1, draw: performance.now() - t2 };
+      $('source-name').textContent = walletTitle(d);
     } catch (err) {
       say('');
       showError('Portofelul nu a putut fi citit: ' + (err && err.message ? err.message : err));
@@ -99,7 +105,12 @@
   function buildWallet() { return B.bridge.build(state.wallet.raw, { through: thisMonth(), allCategories: true }); }
   function walletTitle(d) {
     return 'portofelul „' + state.wallet.name + '”: ' + nf0.format(d.meta.transactionCount) + ' miscari' +
-      (d.meta.skippedCurrency ? ' (' + nf0.format(d.meta.skippedCurrency) + ' in alta moneda decat RON nu sunt incluse)' : '');
+      (d.meta.skippedCurrency ? ' (' + nf0.format(d.meta.skippedCurrency) + ' in alta moneda decat RON nu sunt incluse)' : '') +
+      (state.wallet.timing ? ' · ' + timingText(state.wallet.timing) : '');
+  }
+  function seconds(ms) { return (ms / 1000).toFixed(1).replace('.', ',') + ' s'; }
+  function timingText(t) {
+    return 'deschis in ' + seconds(t.session + t.read + t.draw) + ' (cont ' + seconds(t.session) + ', miscari ' + seconds(t.read) + ', calcul si desen ' + seconds(t.draw) + ')';
   }
   // Dupa o scriere: setul de date se reface din randurile tinute in pagina (fara a reciti baza), pe aceeasi luna.
   function rebuildWallet() {

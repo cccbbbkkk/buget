@@ -265,6 +265,17 @@
         var raw = await window.Buget.bridge.load(db, wallet, null, 200), back = window.Buget.bridge.build(raw), backBad = [];
         check('punte: citirea in pagini aduce toate miscarile importate', raw.transactions.filter(function (t) { return t.import_ref; }).length === plan.movements.length && raw.snapshots.length === plan.snapshots.length,
           raw.transactions.length + ' miscari, ' + raw.snapshots.length + ' constatari');
+        // paginile se cer in paralel: niciun rand dublat sau lipsa, in aceeasi ordine ca o citire dintr-o bucata
+        var allTx = must(await db.from('transactions').select('id').eq('wallet_id', wallet).is('deleted_at', null).order('date').order('id').limit(5000), 'citire dintr-o bucata');
+        var ids = raw.transactions.map(function (t) { return t.id; }).join(','), uniq = {};
+        raw.transactions.forEach(function (t) { uniq[t.id] = 1; });
+        check('punte: paginile cerute in paralel dau aceleasi miscari, in aceeasi ordine, fara dubluri',
+          ids === allTx.map(function (t) { return t.id; }).join(',') && Object.keys(uniq).length === raw.transactions.length, raw.transactions.length + ' / ' + allTx.length);
+        // cand numarul de miscari e fix un multiplu al paginii, ultima pagina e plina: citirea trebuie sa se opreasca singura
+        var exact = await window.Buget.bridge.load(db, wallet, null, Math.ceil(allTx.length / 2));
+        var exact2 = allTx.length % 2 === 0 ? exact : await window.Buget.bridge.load(db, wallet, null, allTx.length);
+        check('punte: pagina ultima plina nu pierde si nu dubleaza randuri', exact.transactions.length === allTx.length && exact2.transactions.length === allTx.length,
+          exact.transactions.length + ', ' + exact2.transactions.length + ' din ' + allTx.length);
         demo.months.slice(0, 12).forEach(function (m) { // lunile din 2025; miscarile de test de mai sus sunt in alte luni
           var x = back.months.filter(function (q) { return q.key === m.key; })[0];
           var income = m.incomes.reduce(function (t, i) { return t + (i.received ? i.amount : 0); }, 0);
