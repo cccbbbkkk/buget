@@ -60,6 +60,7 @@
   var DOW = ['du', 'lu', 'ma', 'mi', 'jo', 'vi', 'sa'];
   var DOW_LONG = ['duminica', 'luni', 'marti', 'miercuri', 'joi', 'vineri', 'sambata'];
   var MONTHS = ['ianuarie', 'februarie', 'martie', 'aprilie', 'mai', 'iunie', 'iulie', 'august', 'septembrie', 'octombrie', 'noiembrie', 'decembrie'];
+  var MONTHS_SHORT = ['ian', 'feb', 'mar', 'apr', 'mai', 'iun', 'iul', 'aug', 'sep', 'oct', 'nov', 'dec'];
   // Ce fel de zi este: weekendul si sarbatorile nu au norma (ce se ponteaza atunci e suplimentar).
   function dayInfo(date) {
     var dow = toDate(date).getDay(), weekend = dow === 0 || dow === 6;
@@ -75,41 +76,59 @@
     list.forEach(function (s) { if (s.valid_from <= date) pick = s; });
     return pick;
   }
-  // Norma unei zile si diferenta fata de ea. O zi libera nu are nici norma, nici diferenta.
+  // Norma unei zile si diferenta fata de ea. O zi libera sau doar programata nu are nici norma, nici diferenta.
   function calcDay(entry, setting, info) {
-    if (!entry || entry.kind === 'off') return { minutes: 0, norm: 0, diff: 0 };
+    if (!entry || entry.kind !== 'work') return { minutes: 0, norm: 0, diff: 0 };
     var norm = info.working && setting ? setting.day_minutes : 0;
     return { minutes: entry.minutes, norm: norm, diff: entry.minutes - norm };
   }
+  // O zi programata (kind = plan) este doar programul ei: nu e pontaj, deci nu conteaza la „prima zi pontata”.
+  function marked(d) { return d.kind !== 'plan'; }
   function firstDate(days) {
-    return days.reduce(function (min, d) { return !min || d.date < min ? d.date : min; }, null);
+    return days.reduce(function (min, d) { return marked(d) && (!min || d.date < min) ? d.date : min; }, null);
   }
-  // Zilele lucratoare fara pontaj si fara „zi libera”, de la prima zi pontata pana ieri.
+  // Zilele lucratoare fara pontaj si fara „zi libera”, de la prima zi pontata pana ieri (si cele doar programate).
   function unmarkedDays(days, today) {
     var first = firstDate(days), have = {}, out = [];
     if (!first) return out;
-    days.forEach(function (d) { have[d.date] = true; });
+    days.forEach(function (d) { if (marked(d)) have[d.date] = true; });
     for (var d = first; d < today; d = addDays(d, 1)) if (!have[d] && dayInfo(d).working) out.push(d);
     return out;
   }
-  // Luna `ym` (YYYY-MM), zi cu zi: { rows: [{ date, info, entry, setting, calc, unmarked }], totals }.
-  function monthView(days, settings, ym, today) {
+  // `count` zile la rand, de la `from`: { rows: [{ date, info, entry, setting, calc, unmarked }], totals }.
+  // totals.planned = timpul zilelor programate de azi incolo (cele trecute si nepontate sunt zile nepontate).
+  function rangeView(days, settings, from, count, today) {
     var by = {}, first = firstDate(days), rows = [];
     days.forEach(function (d) { by[d.date] = d; });
-    var t = { worked: 0, norm: 0, extra: 0, missing: 0, balance: 0, workDays: 0, offDays: 0, unmarked: 0 };
-    for (var d = ym + '-01'; d.slice(0, 7) === ym; d = addDays(d, 1)) {
+    var t = { worked: 0, norm: 0, extra: 0, missing: 0, balance: 0, workDays: 0, offDays: 0, unmarked: 0, planned: 0, planDays: 0 };
+    for (var i = 0, d = from; i < count; i++, d = addDays(d, 1)) {
       var info = dayInfo(d), entry = by[d] || null, setting = settingsFor(settings, d);
       var calc = entry ? calcDay(entry, setting, info) : null;
-      var unmarked = !entry && info.working && !!first && d >= first && d < today;
+      var unmarked = (!entry || !marked(entry)) && info.working && !!first && d >= first && d < today;
       if (entry && entry.kind === 'work') {
         t.workDays++; t.worked += calc.minutes; t.norm += calc.norm;
         if (calc.diff > 0) t.extra += calc.diff; else t.missing -= calc.diff;
-      } else if (entry) t.offDays++;
+      } else if (entry && entry.kind === 'off') t.offDays++;
+      else if (entry && d >= today) { t.planDays++; t.planned += entry.minutes; }
       if (unmarked) t.unmarked++;
       rows.push({ date: d, info: info, entry: entry, setting: setting, calc: calc, unmarked: unmarked });
     }
     t.balance = t.extra - t.missing;
     return { rows: rows, totals: t };
+  }
+  // Luna `ym` (YYYY-MM), zi cu zi.
+  function monthView(days, settings, ym, today) {
+    var first = toDate(ym + '-01');
+    return rangeView(days, settings, ym + '-01', new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate(), today);
+  }
+  // Lunea saptamanii in care cade o zi; saptamana tine de luni pana duminica.
+  function weekStart(date) { return addDays(date, -((toDate(date).getDay() + 6) % 7)); }
+  function weekView(days, settings, monday, today) { return rangeView(days, settings, monday, 7, today); }
+  // Saptamanile intregi care acopera luna (prima si ultima pot avea zile din lunile vecine).
+  function monthWeeks(days, settings, ym, today) {
+    var out = [];
+    for (var m = weekStart(ym + '-01'); m.slice(0, 7) <= ym; m = addDays(m, 7)) out.push(weekView(days, settings, m, today));
+    return out;
   }
 
   // Luna cu banii ei: totals primeste in plus hasRate, income (realizat, cu sporul), bonus (partea de spor), expected.
@@ -137,7 +156,7 @@
   }
   // Toate lunile, de la prima zi pontata pana la luna curenta (sau ultima pontata), cu soldul cumulat.
   function history(days, settings, today) {
-    var first = firstDate(days), last = days.reduce(function (max, d) { return d.date > max ? d.date : max; }, today);
+    var first = firstDate(days), last = days.reduce(function (max, d) { return marked(d) && d.date > max ? d.date : max; }, today);
     var ym = (first || today).slice(0, 7), end = last.slice(0, 7), out = [], cumulative = 0;
     while (ym <= end) {
       var t = monthStats(days, settings, ym, today).totals;
@@ -158,7 +177,7 @@
     var db = ctx.db, state = ctx.state, el = ctx.el, field = ctx.field, message = ctx.message, explain = ctx.explain;
     var p = {};
     // starea ecranului; se reface la fiecare schimbare de portofel
-    function reset() { p = { days: [], settings: [], month: null, form: null, editingSetting: null, openSettings: false, showUnmarked: false, openMonths: false, chartsOpen: false }; }
+    function reset() { p = { days: [], settings: [], month: null, week: null, full: false, sel: null, form: null, editingSetting: null, openSettings: false, showUnmarked: false, openMonths: false, chartsOpen: false }; }
     reset();
 
     function cur() { return state.wallet.base_currency || 'RON'; }
@@ -203,33 +222,63 @@
       if (p.editingSetting && p.editingSetting !== 'new' && !p.settings.some(function (s) { return s.id === p.editingSetting; })) p.editingSetting = null;
     }
 
-    // ---------------------------------------------------------------- azi si formularul unei zile
+    // ---------------------------------------------------------------- ziua aleasa: starea ei, panoul si formularul
     function dayStatus(e, calc) {
       if (e.kind === 'off') return 'zi libera (' + reasonName(e.off_reason) + ')';
+      if (e.kind === 'plan') return 'programat ' + interval(e) + ' (' + formatDuration(e.minutes) + ')';
       return 'pontat ' + formatDuration(e.minutes) + (interval(e) ? ', ' + interval(e) : '') +
         (calc.diff > 0 ? ' · suplimentar ' + signed(calc.diff) : calc.diff < 0 ? ' · lipsa ' + formatDuration(-calc.diff) : '');
     }
-    function openForm(date, kind) { p.form = { date: date, kind: kind || null }; message(''); render(); toTop('azi'); }
+    function span(a, b) { return ((b - a) + 1440) % 1440; } // durata unui interval; poate trece de miezul noptii
+    // Luna si saptamana aratate urmeaza ziua data.
+    function showDate(date) { p.month = date.slice(0, 7); p.week = weekStart(date); }
+    function toPanel() { var c = document.getElementById('ziua'); if (c) c.scrollIntoView({ block: 'nearest' }); }
+    // Formularul unei zile se deschide in panoul de sub calendar (cardul „Luna”), de oriunde ar fi cerut.
+    function openForm(date, kind) { p.sel = date; p.form = { date: date, kind: kind || null }; showDate(date); message(''); render(); toPanel(); }
+    // Atingerea unei zile din calendar: o zi cu ceva pe ea isi arata detaliile, una goala deschide direct formularul.
+    function pick(date) {
+      p.sel = date; p.week = weekStart(date); p.form = entryOn(date) ? null : { date: date, kind: null };
+      message(''); render(); toPanel();
+    }
+    // Pontarea unei zile programate: acelasi rand, cu intervalul si nota lui, devine zi lucrata.
+    function confirmPlan(e) {
+      return rpc('save_time_day', { p_wallet: state.wallet.id, p_id: e.id, p_date: e.date, p_kind: 'work', p_minutes: e.minutes,
+        p_start: hhmm(e.start_time), p_end: hhmm(e.end_time), p_off_reason: null, p_note: e.note || null },
+      'Pontat: ' + dayLabel(e.date) + ', ' + formatDuration(e.minutes) + ' (' + interval(e) + ').', function () { p.form = null; });
+    }
 
     function formBlock() {
-      var f = p.form, e = entryOn(f.date), s = settingsFor(p.settings, f.date), info = dayInfo(f.date);
-      var kind = f.kind || (e ? e.kind : 'work'), isOff = kind === 'off', worked = e && e.kind === 'work';
+      var f = p.form, t = ctx.today(), e = entryOn(f.date), s = settingsFor(p.settings, f.date), info = dayInfo(f.date);
+      var canPlan = f.date >= t; // programul se scrie doar pentru azi sau o zi viitoare; o zi trecuta se ponteaza
+      var kind = f.kind || (e ? e.kind : f.date > t ? 'plan' : 'work');
+      if (kind === 'plan' && !canPlan) kind = 'work';
+      var isOff = kind === 'off', isPlan = kind === 'plan';
+      var src = e && e.kind !== 'off' ? e : null; // orele se precompleteaza din pontajul sau programul zilei, altfel din configurare
+      var wasPlan = !!e && e.kind === 'plan';
       var norm = info.working ? s.day_minutes : 0;
       var startMin = timeToMin(s.start_time);
       var date = el('input', { type: 'date', required: true, value: f.date, onchange: function (ev) {
-        if (/^\d{4}-\d{2}-\d{2}$/.test(ev.target.value)) { p.form = { date: ev.target.value, kind: null }; message(''); render(); }
+        if (/^\d{4}-\d{2}-\d{2}$/.test(ev.target.value)) { p.sel = ev.target.value; p.form = { date: ev.target.value, kind: null }; showDate(ev.target.value); message(''); render(); toPanel(); }
       } });
-      var time = el('input', { type: 'text', inputmode: 'text', required: !isOff, autocomplete: 'off', placeholder: 'ex. 4:00 sau 3:20',
-        value: worked ? formatDuration(e.minutes) : formatDuration(s.day_minutes) });
-      var from = el('input', { type: 'time', value: worked ? hhmm(e.start_time) : startMin === null ? null : minToTime(startMin) });
-      var to = el('input', { type: 'time', value: worked ? hhmm(e.end_time) : startMin === null ? null : minToTime(startMin + s.day_minutes) });
+      var time = el('input', { type: 'text', inputmode: 'text', required: !isOff && !isPlan, autocomplete: 'off', placeholder: 'ex. 4:00 sau 3:20',
+        value: src ? formatDuration(src.minutes) : formatDuration(s.day_minutes) });
+      var from = el('input', { type: 'time', required: isPlan, value: src ? hhmm(src.start_time) : startMin === null ? null : minToTime(startMin) });
+      var to = el('input', { type: 'time', required: isPlan, value: src ? hhmm(src.end_time) : startMin === null ? null : minToTime(startMin + s.day_minutes) });
       var reason = el('select', null, OFF_REASONS.map(function (r) { return el('option', { value: r[0], selected: e && e.off_reason === r[0] }, r[1]); }));
       var note = el('input', { type: 'text', maxlength: 300, placeholder: 'nota (optional)', value: e ? e.note : null });
       var status = el('p', { class: 'muted field wide', role: 'status' });
-      var save = el('button', { type: 'submit', class: 'primary' }, e ? 'Salveaza corectura' : isOff ? 'Marcheaza ziua libera' : 'Ponteaza');
+      var save = el('button', { type: 'submit', class: 'primary' },
+        isPlan ? (wasPlan ? 'Salveaza programul' : 'Programeaza') : e && !wasPlan ? 'Salveaza corectura' : isOff ? 'Marcheaza ziua libera' : 'Ponteaza');
 
       function recompute() {
         if (isOff) { status.textContent = 'O zi libera nu are ore: nu apare la zile nepontate si nu schimba soldul de suplimentar.'; return; }
+        if (isPlan) {
+          var a = timeToMin(from.value), b = timeToMin(to.value), ok = a !== null && b !== null && a !== b;
+          status.className = 'field wide ' + (ok ? 'muted' : 'error');
+          status.textContent = ok ? 'Programat ' + formatDuration(span(a, b)) + '. Programul nu intra in timpul lucrat: cand vine ziua, il confirmi cu „Ponteaza”.'
+            : 'Scrie intervalul: de la ce ora pana la ce ora.';
+          return;
+        }
         var m = parseDuration(time.value);
         var kindText = kindOfDay(info);
         status.className = 'field wide ' + (m === null || m < 1 ? 'error' : 'muted');
@@ -241,7 +290,7 @@
       // intervalul este informativ; cand se schimba, timpul se recalculeaza (si ramane editabil de mana)
       function fromInterval() {
         var a = timeToMin(from.value), b = timeToMin(to.value);
-        if (a !== null && b !== null && a !== b) time.value = formatDuration(((b - a) + 1440) % 1440);
+        if (a !== null && b !== null && a !== b) time.value = formatDuration(span(a, b));
         recompute();
       }
       from.addEventListener('change', fromInterval);
@@ -250,107 +299,203 @@
 
       var form = el('form', { class: 'form', onsubmit: async function (ev) {
         ev.preventDefault();
-        var m = isOff ? 0 : parseDuration(time.value);
-        if (!isOff && (m === null || m < 1)) return message('Timpul lucrat nu este valid. Exemple: 4:00, 3:20, 0:45.', true);
-        var what = isOff ? 'zi libera (' + reasonName(reason.value) + ')' : formatDuration(m);
+        var a = timeToMin(from.value), b = timeToMin(to.value);
+        if (isPlan && (a === null || b === null || a === b)) return message('Programul are nevoie de interval: de la ce ora pana la ce ora.', true);
+        var m = isOff ? 0 : isPlan ? span(a, b) : parseDuration(time.value);
+        if (!isOff && !isPlan && (m === null || m < 1)) return message('Timpul lucrat nu este valid. Exemple: 4:00, 3:20, 0:45.', true);
+        var what = isOff ? 'zi libera (' + reasonName(reason.value) + ')' : isPlan ? minToTime(a) + ' – ' + minToTime(b) : formatDuration(m);
         await rpc('save_time_day', {
           p_wallet: state.wallet.id, p_id: e ? e.id : ctx.uuid(), p_date: f.date, p_kind: kind, p_minutes: m,
           p_start: isOff ? null : from.value || null, p_end: isOff ? null : to.value || null,
           p_off_reason: isOff ? reason.value : null, p_note: note.value.trim() || null
-        }, (e ? 'Corectat: ' : 'Pontat: ') + dayLabel(f.date) + ', ' + what + '.', function () { p.form = null; });
+        }, (isPlan ? 'Programat: ' : e && !wasPlan ? 'Corectat: ' : 'Pontat: ') + dayLabel(f.date) + ', ' + what + '.', function () { p.form = null; });
       } },
         field('Ziua', date),
-        isOff ? field('Motivul', reason) : field('Timp lucrat (ore:minute)', time),
+        isOff ? field('Motivul', reason) : isPlan ? null : field('Timp lucrat (ore:minute)', time),
         isOff ? null : field('De la', from), isOff ? null : field('Pana la', to),
         el('label', { class: 'field wide' }, el('span', null, 'Nota'), note),
         status,
         save,
-        el('button', { type: 'button', onclick: function () { p.form = null; message(''); render(); } }, 'Renunta'),
-        e ? el('button', { type: 'button', class: 'danger', 'aria-label': 'Sterge pontajul din ' + dayText(f.date), onclick: function () {
-          if (!window.confirm('Stergi pontajul din ' + dayLabel(f.date) + '? Ramane in jurnal, iar ziua redevine nepontata.')) return;
-          rpc('delete_time_day', { p_id: e.id }, 'Sters: pontajul din ' + dayLabel(f.date) + '.', function () { p.form = null; });
-        } }, 'Sterge pontajul') : null);
+        el('button', { type: 'button', onclick: function () { p.form = null; if (!e) p.sel = null; message(''); render(); } }, 'Renunta'),
+        e ? el('button', { type: 'button', class: 'danger', 'aria-label': (wasPlan ? 'Sterge programul din ' : 'Sterge pontajul din ') + dayText(f.date), onclick: function () {
+          if (!window.confirm(wasPlan ? 'Stergi programul din ' + dayLabel(f.date) + '? Ramane in jurnal.'
+            : 'Stergi pontajul din ' + dayLabel(f.date) + '? Ramane in jurnal, iar ziua redevine nepontata.')) return;
+          rpc('delete_time_day', { p_id: e.id }, 'Sters: ' + (wasPlan ? 'programul' : 'pontajul') + ' din ' + dayLabel(f.date) + '.', function () { p.form = null; p.sel = null; });
+        } }, wasPlan ? 'Sterge programul' : 'Sterge pontajul') : null);
 
+      var kinds = [['work', 'Zi lucrata'], canPlan ? ['plan', 'Programat'] : null, ['off', 'Zi libera']].filter(Boolean);
       var switcher = el('div', { class: 'tabs', role: 'tablist', 'aria-label': 'Felul zilei' },
-        [['work', 'Zi lucrata'], ['off', 'Zi libera']].map(function (k) {
+        kinds.map(function (k) {
           return el('button', { type: 'button', role: 'tab', 'aria-selected': k[0] === kind ? 'true' : 'false', onclick: function () { p.form = { date: f.date, kind: k[0] }; render(); } }, k[1]);
         }));
       recompute();
       var special = kindOfDay(info);
       return [
-        el('h3', null, (e ? 'Corecteaza: ' : 'Ponteaza: ') + dayLabel(f.date) + (special ? ' · ' + special : '')),
+        el('h3', null, (isPlan ? 'Programeaza: ' : e && !wasPlan ? 'Corecteaza: ' : 'Ponteaza: ') + dayLabel(f.date) + (special ? ' · ' + special : '')),
         e ? el('p', { class: 'muted' }, 'Acum: ' + dayStatus(e, calcDay(e, s, info)) + '. Adaugat de ' + (userName(e.created_by) || '?') +
           (e.updated_by ? ', modificat ultima data de ' + userName(e.updated_by) : '') + '.') : null,
         switcher, form];
     }
 
+    // Panoul zilei alese, sub calendar: detaliile unei zile cu ceva pe ea sau formularul.
+    function dayPanel() {
+      var d = p.form ? p.form.date : p.sel;
+      if (!d) return null;
+      var s = settingsFor(p.settings, d), body;
+      if (!s) body = el('p', { class: 'note' }, 'Portofelul nu are nicio configurare (norma pe zi). Adauga una din cardul „Configurare”.');
+      else if (p.form) body = formBlock();
+      else {
+        var e = entryOn(d), t = ctx.today(), info = dayInfo(d), special = kindOfDay(info), label = dayText(d);
+        if (!e) return null;
+        var text = dayStatus(e, calcDay(e, s, info));
+        body = [
+          el('h3', null, dayLabel(d) + (special ? ' · ' + special : '')),
+          el('p', null, text.charAt(0).toUpperCase() + text.slice(1) + '.', e.kind === 'plan' && d < t ? ' Ziua a trecut fara pontaj.' : ''),
+          e.note ? el('p', null, 'Nota: ' + e.note) : null,
+          el('p', { class: 'muted' }, 'Adaugat de ' + (userName(e.created_by) || '?') + (e.updated_by ? ', modificat ultima data de ' + userName(e.updated_by) : '') + '.'),
+          el('div', { class: 'row' },
+            e.kind === 'plan' && d <= t ? el('button', { type: 'button', class: 'primary', onclick: function () { confirmPlan(e); } }, 'Ponteaza ' + interval(e)) : null,
+            el('button', { type: 'button', 'aria-label': 'Modifica: ' + label, onclick: function () { openForm(d); } }, 'Modifica'),
+            el('button', { type: 'button', 'aria-label': 'Istoric: ' + label, onclick: function () {
+              B.jurnal.focus(state.wallet.id, { id: e.id, key: 'id', label: (e.kind === 'plan' ? 'programul din ' : 'pontajul din ') + label });
+              message(''); render(); toTop('jurnal');
+            } }, 'Istoric'),
+            el('button', { type: 'button', onclick: function () { p.sel = null; message(''); render(); } }, 'Inchide'))];
+      }
+      return el('div', { class: 'day-panel', id: 'ziua' }, body);
+    }
+
+    // ---------------------------------------------------------------- azi
     function todayCard() {
       var t = ctx.today(), s = settingsFor(p.settings, t);
       if (!s) {
         return el('section', { class: 'card', id: 'azi' }, el('h2', null, state.wallet.name),
           el('p', { class: 'note' }, 'Portofelul nu are nicio configurare (norma pe zi). Adauga una din cardul „Configurare”.'));
       }
-      var info = dayInfo(t), e = entryOn(t), special = kindOfDay(info);
+      var info = dayInfo(t), e = entryOn(t), special = kindOfDay(info), plan = e && e.kind === 'plan';
       var endMin = timeToMin(s.start_time) === null ? null : timeToMin(s.start_time) + s.day_minutes;
-      var quick = el('button', { type: 'button', class: info.working ? 'primary' : null, onclick: function () {
-        rpc('save_time_day', { p_wallet: state.wallet.id, p_id: ctx.uuid(), p_date: t, p_kind: 'work', p_minutes: s.day_minutes,
-          p_start: hhmm(s.start_time) || null, p_end: endMin === null ? null : minToTime(endMin), p_off_reason: null, p_note: null },
-        'Pontat: ' + dayLabel(t) + ', ' + formatDuration(s.day_minutes) + '.', function () { p.form = null; });
-      } }, 'Ponteaza ' + formatDuration(s.day_minutes));
+      var quick = plan
+        ? el('button', { type: 'button', class: 'primary', onclick: function () { confirmPlan(e); } }, 'Ponteaza ' + interval(e))
+        : el('button', { type: 'button', class: info.working ? 'primary' : null, onclick: function () {
+          rpc('save_time_day', { p_wallet: state.wallet.id, p_id: ctx.uuid(), p_date: t, p_kind: 'work', p_minutes: s.day_minutes,
+            p_start: hhmm(s.start_time) || null, p_end: endMin === null ? null : minToTime(endMin), p_off_reason: null, p_note: null },
+          'Pontat: ' + dayLabel(t) + ', ' + formatDuration(s.day_minutes) + '.', function () { p.form = null; });
+        } }, 'Ponteaza ' + formatDuration(s.day_minutes));
+      var done = e && !plan;
       return el('section', { class: 'card', id: 'azi' },
         el('h2', null, state.wallet.name),
         el('p', { class: 'muted' }, 'Pontaj · norma ' + formatDuration(s.day_minutes) + ' pe zi' +
           (s.hourly_rate !== null && s.hourly_rate !== undefined ? ' · ' + ctx.nf2.format(Number(s.hourly_rate)) + ' ' + cur() + ' pe ora' : '')),
         el('p', null, el('strong', null, 'Azi, ' + dayLabel(t)), special ? ' · ' + special : '', ': ',
-          e ? dayStatus(e, calcDay(e, s, info)) + '.' : special ? 'nepontat (zi fara norma: ce pontezi e suplimentar).' : 'nepontat inca.'),
-        p.form ? formBlock() : el('div', { class: 'row' },
-          e ? el('button', { type: 'button', onclick: function () { openForm(t); } }, 'Corecteaza ziua de azi') : quick,
-          el('button', { type: 'button', onclick: function () { openForm(e ? addDays(t, -1) : t); } }, e ? 'Alta zi' : 'Alta zi / alte ore'),
-          e ? null : el('button', { type: 'button', onclick: function () { openForm(t, 'off'); } }, 'Zi libera')));
+          e ? dayStatus(e, calcDay(e, s, info)) + (plan ? ', nepontat inca.' : '.') : special ? 'nepontat (zi fara norma: ce pontezi e suplimentar).' : 'nepontat inca.'),
+        el('div', { class: 'row' },
+          done ? el('button', { type: 'button', onclick: function () { openForm(t); } }, 'Corecteaza ziua de azi') : quick,
+          el('button', { type: 'button', onclick: function () { openForm(done ? addDays(t, -1) : t, done ? null : 'work'); } }, done ? 'Alta zi' : 'Alta zi / alte ore'),
+          done ? null : el('button', { type: 'button', onclick: function () { openForm(t, 'off'); } }, 'Zi libera')));
     }
 
-    // ---------------------------------------------------------------- luna, zi cu zi
+    // ---------------------------------------------------------------- luna ca un calendar, pe saptamani
+    // Pe ecran lat: grila lunii (sapte coloane + totalul saptamanii). Pe telefon: o saptamana, zilele una sub alta, iar
+    // „Luna intreaga” arata aceeasi grila cu casute mici. Ambele sunt in pagina; css/app.css alege ce se vede.
+    function hourShort(t) { var v = timeToMin(t); return v === null ? '?' : Math.floor(v / 60) + (v % 60 ? ':' + pad(v % 60) : ''); }
+    function cellLabel(r) {
+      var e = r.entry;
+      return dayLabel(r.date) + ': ' + (e ? dayStatus(e, r.calc) : '') + (r.unmarked ? (e ? ', ' : '') + 'nepontat' : e ? '' : 'nimic');
+    }
+    function dayClass(base, r, t, ym) {
+      var e = r.entry;
+      return base + (r.info.working ? '' : ' free') + (ym && r.date.slice(0, 7) !== ym ? ' other' : '') + (r.date === t ? ' today' : '') +
+        (e && e.kind === 'plan' ? ' plan' : '') + (r.date === p.sel ? ' sel' : '');
+    }
+    function dayCell(r, t, ym) {
+      var e = r.entry, d = r.date, plan = e && e.kind === 'plan', diff = e ? r.calc.diff : 0;
+      var tag = [d === t ? 'azi' : null, r.info.holiday, plan ? 'programat' : null].filter(Boolean).join(' · ');
+      var num = Number(d.slice(8)) + (d.slice(0, 7) !== ym ? ' ' + MONTHS_SHORT[Number(d.slice(5, 7)) - 1] : '');
+      var body = [];
+      if (r.unmarked) body.push(el('span', { class: 'long' }, el('span', { class: 'chip neg' }, 'nepontat')), el('span', { class: 'short neg' }, '!'));
+      if (e && e.kind === 'work') {
+        body.push(el('span', { class: 't' }, formatDuration(e.minutes)),
+          el('span', { class: 'x' + (diff > 0 ? ' pos' : diff < 0 ? ' neg' : ' nil') }, diff ? signed(diff) : ' '),
+          interval(e) ? el('span', { class: 'm' }, interval(e)) : null);
+      } else if (e && e.kind === 'off') {
+        body.push(el('span', { class: 'm long' }, 'liber · ' + reasonName(e.off_reason)), el('span', { class: 'short' }, 'liber'));
+      } else if (plan) {
+        body.push(el('span', { class: 'm long' }, interval(e)), el('span', { class: 'short' }, hourShort(e.start_time) + '–' + hourShort(e.end_time)));
+      }
+      if (e && e.note) body.push(el('span', { class: 'm' }, e.note));
+      return el('button', { type: 'button', class: dayClass('cal-day', r, t, ym), 'aria-pressed': d === p.sel ? 'true' : 'false', 'aria-label': cellLabel(r),
+        onclick: function () { pick(d); } },
+      el('span', { class: 'hd' }, el('b', null, String(num)), tag ? el('span', null, tag) : null), body);
+    }
+    function weekTotal(tot) {
+      return [tot.workDays ? el('span', { class: 't' }, formatDuration(tot.worked)) : null,
+        tot.balance ? el('span', { class: 'x ' + (tot.balance > 0 ? 'pos' : 'neg') }, signed(tot.balance)) : null,
+        tot.planned ? el('span', { class: 'pl' }, 'programat ' + formatDuration(tot.planned)) : null];
+    }
+    // Un rand din saptamana de pe telefon: ziua, ce e pe ea (interval, nota), timpul si diferenta.
+    function weekRow(r, t) {
+      var e = r.entry, d = r.date, diff = e ? r.calc.diff : 0;
+      var what = !e ? null : e.kind === 'work' ? interval(e) : e.kind === 'off' ? 'liber · ' + reasonName(e.off_reason) : 'programat ' + interval(e);
+      var first = [d === t ? 'azi' : null, r.info.holiday, what, d === t && !e ? 'nepontat inca' : null].filter(Boolean).join(' · ');
+      return el('button', { type: 'button', class: dayClass('wk-day', r, t), 'aria-pressed': d === p.sel ? 'true' : 'false', 'aria-label': cellLabel(r),
+        onclick: function () { pick(d); } },
+      el('span', { class: 'dn' }, DOW[r.info.dow] + ' ', el('b', null, String(Number(d.slice(8))))),
+      el('span', { class: 'mid' },
+        first || r.unmarked ? el('span', null, first, r.unmarked ? [first ? ' ' : '', el('span', { class: 'chip neg' }, 'nepontat')] : null) : null,
+        e && e.note ? el('span', null, e.note) : null),
+      el('span', { class: 'tm' }, e && e.kind === 'work' ? [el('b', null, formatDuration(e.minutes)),
+        diff ? el('span', { class: diff > 0 ? 'pos' : 'neg' }, signed(diff)) : null] : null));
+    }
     function monthCard() {
-      var t = ctx.today(), ym = p.month || t.slice(0, 7);
-      var v = monthView(p.days, p.settings, ym, t), tot = v.totals;
-      var shift = function (n) { var d = toDate(ym + '-01'); d.setMonth(d.getMonth() + n); p.month = iso(d).slice(0, 7); render(); toTop('luna'); };
+      var t = ctx.today(), ym = p.month || t.slice(0, 7), monday = p.week || weekStart(t), sunday = addDays(monday, 6);
+      var tot = monthView(p.days, p.settings, ym, t).totals, weeks = monthWeeks(p.days, p.settings, ym, t), week = weekView(p.days, p.settings, monday, t);
+      var go = function () { p.sel = null; p.form = null; message(''); render(); toTop('luna'); };
+      var shiftMonth = function (n) {
+        var d = toDate(ym + '-01'); d.setMonth(d.getMonth() + n); p.month = iso(d).slice(0, 7);
+        p.week = p.month === t.slice(0, 7) ? weekStart(t) : weekStart(p.month + '-01'); go();
+      };
+      // saptamana tine de luna zilei de azi (daca e in ea), altfel de luna zilei ei de joi
+      var toWeek = function (m) { p.week = m; p.month = (t >= m && t <= addDays(m, 6) ? t : addDays(m, 3)).slice(0, 7); go(); };
       var title = MONTHS[Number(ym.slice(5, 7)) - 1] + ' ' + ym.slice(0, 4);
-      var rows = v.rows.map(function (r) {
-        var e = r.entry, special = kindOfDay(r.info), label = dayText(r.date);
-        var cls = (r.info.working ? '' : 'free') + (r.date === t ? ' today' : '');
-        return el('tr', { class: cls.trim() || null },
-          el('td', null, DOW[r.info.dow] + ' ' + r.date.slice(8), special ? el('div', { class: 'muted' }, special) : null),
-          el('td', { class: 'n' }, e ? (e.kind === 'off' ? el('span', { class: 'muted' }, 'liber') : formatDuration(e.minutes))
-            : r.unmarked ? el('span', { class: 'chip neg' }, 'nepontat') : ''),
-          el('td', { class: 'n' + (e && r.calc.diff < 0 ? ' neg' : '') }, e && e.kind === 'work' && r.calc.diff ? signed(r.calc.diff) : ''),
-          el('td', null, e ? [e.kind === 'off' ? reasonName(e.off_reason) : interval(e), e.note ? el('div', { class: 'muted' }, e.note) : null] : ''),
-          el('td', { class: 'actions' },
-            el('button', { type: 'button', 'aria-label': (e ? 'Corecteaza: ' : 'Ponteaza: ') + label, onclick: function () { openForm(r.date); } }, e ? 'Modifica' : 'Ponteaza'),
-            e ? el('button', { type: 'button', 'aria-label': 'Istoric: ' + label, onclick: function () {
-              B.jurnal.focus(state.wallet.id, { id: e.id, key: 'id', label: 'pontajul din ' + label });
-              message(''); render(); toTop('jurnal');
-            } }, 'Istoric') : null));
+      var monthOf = function (d) { return MONTHS[Number(d.slice(5, 7)) - 1]; };
+      var weekTitle = Number(monday.slice(8)) + (monday.slice(0, 7) !== sunday.slice(0, 7) ? ' ' + monthOf(monday) : '') + ' – ' + Number(sunday.slice(8)) + ' ' + monthOf(sunday);
+      var cells = [];
+      ['lu', 'ma', 'mi', 'jo', 'vi', 'sa', 'du'].forEach(function (d) { cells.push(el('div', { class: 'cal-h' }, d)); });
+      cells.push(el('div', { class: 'cal-h cal-wk' }, 'saptamana'));
+      weeks.forEach(function (w) {
+        w.rows.forEach(function (r) { cells.push(dayCell(r, t, ym)); });
+        cells.push(el('div', { class: 'cal-wk' }, weekTotal(w.totals)));
       });
-      return el('section', { class: 'card', id: 'luna' },
-        el('h2', null, 'Luna: ' + title),
-        el('div', { class: 'row' },
-          el('button', { type: 'button', 'aria-label': 'Luna anterioara', onclick: function () { shift(-1); } }, '‹ Inapoi'),
-          el('button', { type: 'button', 'aria-label': 'Luna urmatoare', onclick: function () { shift(1); } }, 'Inainte ›'),
-          ym !== t.slice(0, 7) ? el('button', { type: 'button', onclick: function () { p.month = null; render(); toTop('luna'); } }, 'Luna curenta') : null),
-        el('div', { class: 'scroll' }, el('table', { class: 'zile' },
-          el('thead', null, el('tr', null, el('th', { scope: 'col' }, 'Ziua'), el('th', { scope: 'col', class: 'n' }, 'Timp'),
-            el('th', { scope: 'col', class: 'n' }, '+ / −'), el('th', { scope: 'col' }, 'Interval, nota'), el('th', { scope: 'col' }, ''))),
-          el('tbody', null, rows),
-          el('tfoot', null, el('tr', null, el('td', null, 'Total'), el('td', { class: 'n' }, formatDuration(tot.worked)),
-            el('td', { class: 'n' + (tot.balance < 0 ? ' neg' : '') }, tot.balance ? signed(tot.balance) : '0:00'), el('td', null, ''), el('td', null, ''))))),
-        el('p', { class: 'muted' }, tot.workDays + (tot.workDays === 1 ? ' zi pontata' : ' zile pontate') + ' · ' + tot.offDays + ' libere · ' +
+      var wt = week.totals;
+      return el('section', { class: 'card cal-card' + (p.full ? ' full' : ''), id: 'luna' },
+        el('h2', null, el('span', { class: 'm-part' }, 'Luna: ' + title), el('span', { class: 'w-part' }, 'Saptamana ' + weekTitle)),
+        el('div', { class: 'row m-part' },
+          el('button', { type: 'button', 'aria-label': 'Luna anterioara', onclick: function () { shiftMonth(-1); } }, '‹ Inapoi'),
+          el('button', { type: 'button', 'aria-label': 'Luna urmatoare', onclick: function () { shiftMonth(1); } }, 'Inainte ›'),
+          ym !== t.slice(0, 7) ? el('button', { type: 'button', onclick: function () { p.month = null; p.week = null; go(); } }, 'Luna curenta') : null,
+          el('button', { type: 'button', class: 'n-only', onclick: function () { p.full = false; render(); toTop('luna'); } }, 'Saptamana')),
+        el('div', { class: 'row w-part' },
+          el('button', { type: 'button', 'aria-label': 'Saptamana anterioara', onclick: function () { toWeek(addDays(monday, -7)); } }, '‹ Inapoi'),
+          el('button', { type: 'button', 'aria-label': 'Saptamana urmatoare', onclick: function () { toWeek(addDays(monday, 7)); } }, 'Inainte ›'),
+          monday !== weekStart(t) ? el('button', { type: 'button', onclick: function () { p.month = null; p.week = null; go(); } }, 'Saptamana curenta') : null,
+          el('button', { type: 'button', onclick: function () { p.full = true; render(); toTop('luna'); } }, 'Luna intreaga')),
+        el('div', { class: 'cal m-part' }, cells),
+        el('div', { class: 'w-part' },
+          week.rows.map(function (r) { return weekRow(r, t); }),
+          el('div', { class: 'wk-total' }, el('span', null, 'Saptamana'),
+            el('span', null, el('b', null, formatDuration(wt.worked)), wt.balance ? [' · ', el('span', { class: wt.balance > 0 ? 'pos' : 'neg' }, signed(wt.balance))] : null,
+              wt.planned ? el('span', { class: 'muted' }, ' · programat ' + formatDuration(wt.planned)) : null))),
+        dayPanel(),
+        el('p', { class: 'muted' }, title.charAt(0).toUpperCase() + title.slice(1) + ': ' + formatDuration(tot.worked) + ' pontate · sold ' + (tot.balance ? signed(tot.balance) : '0:00') + ' · ' +
+          tot.workDays + (tot.workDays === 1 ? ' zi pontata' : ' zile pontate') + ' · ' + tot.offDays + ' libere · ' +
           tot.unmarked + ' nepontate · suplimentar ' + formatDuration(tot.extra) + ' · lipsa ' + formatDuration(tot.missing) +
-          '. Coloana „+ / −” este diferenta fata de norma zilei; in weekend si de sarbatori norma este 0.'));
+          (tot.planned ? ' · programat ' + formatDuration(tot.planned) : '') + '.',
+          el('span', { class: 'm-part' }, ' Totalul unei saptamani numara si zilele ei din luna vecina (estompate). In weekend si de sarbatori norma este 0.')));
     }
 
     // ---------------------------------------------------------------- situatia (luna curenta si soldul cumulat)
     function monthName(ym) { return MONTHS[Number(ym.slice(5, 7)) - 1] + ' ' + ym.slice(0, 4); }
-    function monthShort(ym) { return MONTHS[Number(ym.slice(5, 7)) - 1].slice(0, 3) + ' ' + ym.slice(2, 4); }
+    function monthShort(ym) { return MONTHS_SHORT[Number(ym.slice(5, 7)) - 1] + ' ' + ym.slice(2, 4); }
     function lei(v) { return ctx.nf2.format(v) + ' ' + cur(); }
     function summaryCard() {
       var t = ctx.today(), h = history(p.days, p.settings, t), first = firstDate(p.days);
@@ -388,7 +533,7 @@
           el('tbody', null, h.map(function (m) {
             var t = m.totals, n = function (v) { return el('td', { class: 'n' }, v); };
             return el('tr', null,
-              el('td', null, el('button', { type: 'button', 'aria-label': 'Arata luna ' + monthName(m.ym), onclick: function () { p.month = m.ym; render(); toTop('luna'); } }, monthName(m.ym))),
+              el('td', null, el('button', { type: 'button', 'aria-label': 'Arata luna ' + monthName(m.ym), onclick: function () { p.month = m.ym; p.week = weekStart(m.ym + '-01'); p.full = true; p.sel = null; p.form = null; render(); toTop('luna'); } }, monthName(m.ym))),
               n(t.workDays), n(t.offDays), n(t.unmarked), n(formatDuration(t.worked)), n(formatDuration(t.norm)), n(formatDuration(t.extra)), n(formatDuration(t.missing)),
               bal(t.balance), bal(m.cumulative), money ? n(t.hasRate ? ctx.nf2.format(t.income) : '-') : null, money ? n(t.hasRate ? ctx.nf2.format(t.expected) : '-') : null);
           })))),
@@ -594,6 +739,7 @@
   }
 
   B.pontaj = { parseDuration: parseDuration, formatDuration: formatDuration, signed: signed, timeToMin: timeToMin, minToTime: minToTime, hhmm: hhmm,
-    easter: easter, holidays: holidays, dayInfo: dayInfo, settingsFor: settingsFor, calcDay: calcDay, unmarkedDays: unmarkedDays, monthView: monthView, monthStats: monthStats, history: history,
+    easter: easter, holidays: holidays, dayInfo: dayInfo, settingsFor: settingsFor, calcDay: calcDay, unmarkedDays: unmarkedDays, monthView: monthView,
+    weekStart: weekStart, weekView: weekView, monthWeeks: monthWeeks, monthStats: monthStats, history: history,
     addDays: addDays, reasonName: reasonName, DOW_LONG: DOW_LONG, MONTHS: MONTHS, OFF_REASONS: OFF_REASONS, screen: screen };
 })(window.Buget = window.Buget || {});

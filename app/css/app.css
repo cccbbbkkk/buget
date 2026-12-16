@@ -259,8 +259,60 @@ ol.log > li:first-child { border-top: 0; }
 ol.log ul { margin: 4px 0 0; padding-left: 18px; color: var(--text-2); font-size: 14px; }
 ol.log .muted { font-size: 13px; }
 
-/* pontaj (js/pontaj.js): luna zi cu zi */
-table.zile tr.free td { background: var(--page); color: var(--text-2); }
-table.zile tr.today td:first-child { font-weight: 600; box-shadow: inset 3px 0 0 var(--series); }
-table.zile td .chip { white-space: nowrap; }
-#azi h3 { margin: 12px 0 4px; }
+/* pontaj (js/pontaj.js): luna ca un calendar. Pe ecran lat se vede grila lunii (.m-part); pe telefon o saptamana,
+   zilele una sub alta (.w-part), iar cu „Luna intreaga” (.cal-card.full) aceeasi grila, cu casute mici. */
+.cal-card .w-part, .cal-card .n-only { display: none; }
+.cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)) 96px; gap: 4px; margin-top: 10px; }
+.cal-h { font-size: 12px; color: var(--text-2); padding: 0 6px; }
+.cal-h.cal-wk { display: block; text-align: right; border: 0; }
+.cal-day, .wk-day { border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; text-align: left; min-width: 0; }
+.cal-day { display: flex; flex-direction: column; gap: 1px; min-height: 100px; padding: 5px 7px; }
+.cal-day.free, .wk-day.free { background: var(--page); color: var(--text-2); }
+.cal-day.other { opacity: 0.5; }
+.cal-day.plan, .wk-day.plan { border-style: dashed; }
+.cal-day.today, .wk-day.today { border-color: var(--series); box-shadow: inset 0 0 0 1px var(--series); }
+.cal-day.sel, .wk-day.sel { background: var(--series-soft); }
+.cal-day .hd { display: flex; justify-content: space-between; gap: 6px; font-size: 12px; color: var(--text-2); }
+.cal-day .hd b { font-size: 13px; color: var(--text); white-space: nowrap; }
+.cal-day.free .hd b { color: var(--text-2); }
+.cal-day .hd span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cal-day .t { font-size: 18px; font-weight: 600; line-height: 1.25; font-variant-numeric: tabular-nums; }
+.cal-day .x { font-size: 12px; font-variant-numeric: tabular-nums; }
+.cal-day .m { font-size: 12px; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cal-day .short { display: none; }
+.cal-card .pos { color: var(--good); }
+.cal-card .neg { color: var(--critical); }
+.cal-wk { display: flex; flex-direction: column; justify-content: center; text-align: right; padding: 5px 6px; border-left: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.cal-wk .t { font-weight: 600; }
+.cal-wk .x, .cal-wk .pl { font-size: 12px; }
+.cal-wk .pl { color: var(--text-2); }
+.wk-day { display: grid; grid-template-columns: 46px minmax(0, 1fr) auto; gap: 2px 8px; align-items: baseline; width: 100%; min-height: 40px; padding: 7px 9px; margin-top: 4px; }
+.wk-day .dn { font-size: 13px; }
+.wk-day .dn b { font-size: 15px; }
+.wk-day .mid { font-size: 13px; color: var(--text-2); min-width: 0; }
+.wk-day .mid > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wk-day .tm { text-align: right; font-variant-numeric: tabular-nums; }
+.wk-day .tm b { display: block; font-size: 17px; }
+.wk-day .tm span { font-size: 12px; }
+.wk-total { display: flex; justify-content: space-between; gap: 8px; margin-top: 8px; font-variant-numeric: tabular-nums; }
+.day-panel { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--page); }
+.day-panel h3 { margin: 0 0 4px; font-size: 16px; }
+.day-panel p { margin: 2px 0 8px; }
+.day-panel .tabs { margin: 8px 0 10px; }
+@media (max-width: 720px) {
+  .cal-card:not(.full) .m-part { display: none; }
+  .cal-card:not(.full) div.w-part { display: block; }
+  .cal-card:not(.full) div.row.w-part { display: flex; }
+  .cal-card:not(.full) span.w-part { display: inline; }
+  .cal-card.full .n-only { display: inline-block; }
+  .cal { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; }
+  .cal .cal-wk { display: none; }
+  .cal-h { text-align: center; padding: 0; }
+  .cal-day { min-height: 48px; padding: 2px 3px; border-radius: 6px; }
+  .cal-day .hd span, .cal-day .m, .cal-day .long, .cal-day .x.nil { display: none; }
+  .cal-day .hd b { font-size: 11px; font-weight: 400; color: var(--text-2); }
+  .cal-day .t { font-size: 13px; }
+  .cal-day .x, .cal-day .short { font-size: 10px; }
+  .cal-day .short { display: block; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; }
+  .cal-day .short.neg { font-size: 15px; font-weight: 600; }
+}

@@ -4,7 +4,7 @@
 (function (B) {
   'use strict';
 
-  var KIND = { work: 'Lucrata', off: 'Libera' };
+  var KIND = { work: 'Lucrata', off: 'Libera', plan: 'Programata' };
   var ROLE = { admin: 'administrator', member: 'membru' };
 
   // Citeste tot portofelul. opts: { isAdmin, onProgress, pageSize }; invitatiile le vede doar administratorul.
@@ -54,7 +54,7 @@
         // randurile sterse nu au calcule: nu intra in totaluri, nici cand se aduna coloana in Excel
         var c = !d.deleted_at && work ? P.calcDay(d, s, info) : null;
         var rate = s && s.hourly_rate !== null && s.hourly_rate !== undefined ? Number(s.hourly_rate) : null;
-        return [d.date, weekday(d.date), KIND[d.kind] || d.kind, work ? '' : P.reasonName(d.off_reason), work ? d.minutes : null, work ? hours(d.minutes) : null,
+        return [d.date, weekday(d.date), KIND[d.kind] || d.kind, d.kind === 'off' ? P.reasonName(d.off_reason) : '', work ? d.minutes : null, work ? hours(d.minutes) : null,
           hhmm(d.start_time), hhmm(d.end_time), c ? c.norm : null, c ? Math.max(0, c.diff) : null, c ? Math.max(0, -c.diff) : null,
           c ? rate : null, c && rate !== null ? Math.round(d.minutes * rate / 60 * 100) / 100 : null,
           special(info), d.note, who(d.created_by), who(d.updated_by), d.created_at, d.updated_at, d.deleted_at, d.id];
@@ -130,7 +130,8 @@
         ['Exportat de', meta.exportedBy || ''],
         ['Versiunea aplicatiei', meta.version || 'locala'],
         ['Zile pontate', String(worked.length)],
-        ['Zile libere', String(live.length - worked.length)],
+        ['Zile libere', String(live.filter(function (d) { return d.kind === 'off'; }).length)],
+        ['Zile programate (nepontate)', String(live.filter(function (d) { return d.kind === 'plan'; }).length)],
         ['Pontaje sterse', String(deleted)],
         ['Zile nepontate', String(unmarked.length)],
         ['Timp pontat in total', P.formatDuration(totalMin)],

@@ -507,7 +507,7 @@
           var td1 = crypto.randomUUID(), td2 = crypto.randomUUID();
           must(await tsave(db, td1, day(-3), 'work', 240, { p_start: '10:00', p_end: '14:00' }), 'pontare');
           var tDup = await tsave(db, crypto.randomUUID(), day(-3), 'work', 60);
-          check('pontaj: al doilea pontaj in aceeasi zi este refuzat', !!tDup.error && /deja pontata/.test(tDup.error.message), tDup.error && tDup.error.message);
+          check('pontaj: al doilea pontaj in aceeasi zi este refuzat', !!tDup.error && /deja pontata|are deja un pontaj/.test(tDup.error.message), tDup.error && tDup.error.message);
           var tZero = await tsave(db, crypto.randomUUID(), day(-2), 'work', 0), tHuge = await tsave(db, crypto.randomUUID(), day(-2), 'work', 1500);
           check('pontaj: timpul 0 sau peste 24 de ore este refuzat', !!tZero.error && !!tHuge.error);
           var tNoReason = await tsave(db, crypto.randomUUID(), day(-2), 'off', null);
@@ -555,6 +555,33 @@
           var tLines = tHist.ops.map(function (o) { var x = B.jurnal.describe(tN, o); return x.who + ' ' + x.head + ' | ' + x.details.join(' | '); });
           check('pontaj: istoricul unei zile (pontarea si corectura, cea mai noua sus)', tLines.length === 2 && /^Test a corectat pontajul din /.test(tLines[0]) && /timpul: 4:00 → 3:20/.test(tLines[0]) &&
             /^Test a pontat ziua de /.test(tLines[1]) && /timp: 4:00, interval 10:00 – 14:00/.test(tLines[1]), tLines.join(' // '));
+
+          // 13d. zile programate (0011): doar intervalul, durata calculata de baza; pontarea schimba acelasi rand
+          var tp1 = crypto.randomUUID();
+          var tPlan = await tsave(db, tp1, day(3), 'plan', 0, { p_start: '12:00', p_end: '16:30', p_note: 'program' });
+          if (tPlan.error) {
+            check('pontaj: o zi viitoare se programeaza (supabase/migrations/0011_pontaj_program.sql rulat?)', false, tPlan.error.message);
+          } else {
+            var tpRow = (await tDays()).filter(function (d) { return d.id === tp1; })[0];
+            check('pontaj: ziua programata tine intervalul, iar durata o calculeaza baza (4:30)', !!tpRow && tpRow.kind === 'plan' && tpRow.minutes === 270 &&
+              P.hhmm(tpRow.start_time) === '12:00' && P.hhmm(tpRow.end_time) === '16:30' && tpRow.off_reason === null && tpRow.note === 'program', JSON.stringify(tpRow));
+            var tNoInt = await tsave(db, crypto.randomUUID(), day(4), 'plan', 240);
+            var tPast = await tsave(db, crypto.randomUUID(), day(-6), 'plan', 0, { p_start: '10:00', p_end: '14:00' });
+            var tPlanDup = await tsave(db, crypto.randomUUID(), day(3), 'work', 60);
+            check('pontaj: program fara interval, in trecut sau o a doua scriere pe ziua programata: refuzate', !!tNoInt.error && !!tPast.error && !!tPlanDup.error,
+              [tNoInt.error, tPast.error, tPlanDup.error].map(function (x) { return x && x.message; }).join(' / '));
+            var tLive = (await tDays()).filter(function (d) { return !d.deleted_at; }), tNoPlan = tLive.filter(function (d) { return d.kind !== 'plan'; }), tSetP = await tSettings();
+            var tCum = function (list) { var h = P.history(list, tSetP, day(0)); return h.length + ':' + h[h.length - 1].cumulative + ':' + P.unmarkedDays(list, day(0)).join(); };
+            check('pontaj: programul nu schimba soldul, lunile si zilele nepontate', tNoPlan.length === tLive.length - 1 && tCum(tLive) === tCum(tNoPlan), tCum(tLive));
+            must(await tsave(db, tp1, day(3), 'work', 270, { p_start: '12:00', p_end: '16:30', p_note: 'program' }), 'pontarea zilei programate');
+            var tAfterPlan = (await tDays()).filter(function (d) { return d.date === day(3) && !d.deleted_at; });
+            check('pontaj: pontarea zilei programate schimba acelasi rand (tot un rand pe zi)', tAfterPlan.length === 1 && tAfterPlan[0].id === tp1 && tAfterPlan[0].kind === 'work' && tAfterPlan[0].minutes === 270, JSON.stringify(tAfterPlan));
+            var tpN = B.jurnal.names({ users: {} });
+            tpN.users[user.id] = 'Test';
+            var tpLines = (await B.jurnal.load(db, tWallet, { id: tp1, key: 'id' }, 15)).ops.map(function (o) { var x = B.jurnal.describe(tpN, o); return x.who + ' ' + x.head + ' | ' + x.details.join(' | '); });
+            check('pontaj: istoricul zilei programate (programata, apoi pontata)', tpLines.length === 2 && /^Test a pontat ziua programata de /.test(tpLines[0]) &&
+              /^Test a programat ziua de /.test(tpLines[1]) && /interval 12:00 – 16:30 \(4:30\)/.test(tpLines[1]), tpLines.join(' // '));
+          }
 
           // exportul: tot pontajul, citit in pagini mici, ajunge in fisier si se citeste inapoi
           var tx = await B.timeExport.collect(db, tWallet, { isAdmin: true, pageSize: 2 });

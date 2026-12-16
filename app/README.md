@@ -54,7 +54,7 @@ Daca ceva nu este recunoscut, tabul „Verificari” spune ce lipseste.
 | `js/exportgrup.js` | exportul portofelului de grup in .xlsx: cheltuielile cu partea fiecaruia pe coloane, partile, soldurile si „cine cui da”, participantii, lista pozelor, jurnalul |
 | `js/grup.js` | portofelul de grup (cheltuieli impartite cu prietenii): impartirea, soldurile, rambursarile propuse, filtrul „doar ale mele”, sortarea si ecranul lui |
 | `js/exportpontaj.js` | exportul portofelului de timp in .xlsx: zilele (cu norma, suplimentarul, lipsa, venitul), lunile cu soldul cumulat, zilele nepontate, configurarile, membrii, jurnalul |
-| `js/pontaj.js` | portofelul de timp (pontaj): durate, sarbatori legale, perioada de configurare a unei zile, suplimentar / lipsa, luna zi cu zi si ecranul lui |
+| `js/pontaj.js` | portofelul de timp (pontaj): durate, sarbatori legale, perioada de configurare a unei zile, suplimentar / lipsa, luna pe saptamani, zile programate si ecranul lui |
 | `js/jurnal.js` | cardul „Jurnal”, acelasi in orice fel de portofel: randurile din `audit_log` stranse in operatii si spuse in cuvinte, cate 15, cele mai noi sus; „Istoric” pe o miscare |
 | `js/ui.js` | interfata |
 | `dev/selftest.html` | autotest |
@@ -90,8 +90,14 @@ membru ponteaza si corecteaza; configurarea si membrii tin de administrator. Car
 pe luna, iar „Grafice” timpul pe zile si pe luni, soldul cumulat si venitul. Exportul in xlsx (`js/exportpontaj.js`, orice
 membru) are foile Despre, Zile, Luni, Zile nepontate, Configurari, Membri, Jurnal; duratele sunt durate Excel (`[h]:mm`),
 soldurile ore cu zecimale, fara adrese de e-mail.
+Cardul „Luna” este un calendar pe saptamani (de luni pana duminica): pe ecran lat grila lunii, cu timpul, diferenta fata de
+norma, intervalul si nota in casuta si totalul saptamanii in dreapta; sub 720 px o saptamana, zilele una sub alta, cu
+„Luna intreaga” pentru grila cu casute mici. Ziua atinsa se deschide sub calendar (detalii, „Modifica”, „Istoric” sau direct
+formularul). O zi de azi sau viitoare se poate **programa** (`supabase/migrations/0011_pontaj_program.sql`, felul `plan`): tine
+doar intervalul si nota, nu intra in timpul lucrat, sold sau venit, iar cand vine ziua se confirma cu „Ponteaza 10:00 – 14:00”
+(acelasi rand devine zi lucrata); trecuta si neconfirmata, ramane zi nepontata.
 Previzualizare: `dev/portofel-preview.html?pontaj` (`&azi`, `&formular`, `&corectez`, `&liber`, `&luna`, `&situatia`, `&nepontate`, `&peluni`, `&grafice`, `&configurare`,
-`&membri`, `&exporta`, `&jurnal`, `&istoric`, `&nou`, `&tastez`, `&latime&ingust`).
+`&membri`, `&exporta`, `&jurnal`, `&istoric`, `&nou`, `&tastez`, `&programat`, `&programez`, `&program`, `&intreaga`, `&inainte`, `&latime&ingust`).
 
 Orice portofel are cardul **Jurnal** (`js/jurnal.js`): cine, cand si ce a schimbat, in cuvinte (de ex. „Dan a corectat
 cheltuiala „Cina”: suma 448,00 → 486,50; parti: ...”), cate 15 operatii, cu „Mai multe”. Randurile scrise in aceeasi

@@ -109,7 +109,7 @@
   // pontaj: durate in minute („3:20”), ore („10:00”), felul zilei
   function dur(v) { if (empty(v)) return '-'; var m = Math.abs(Number(v)); return (Number(v) < 0 ? '−' : '') + Math.floor(m / 60) + ':' + pad(m % 60); }
   function hour(v) { return empty(v) ? '-' : String(v).slice(0, 5); }
-  var DAY_KIND = { work: 'zi lucrata', off: 'zi libera' };
+  var DAY_KIND = { work: 'zi lucrata', off: 'zi libera', plan: 'programat' };
   var OFF_REASON = { leave: 'concediu', sick: 'medical', other: 'alt motiv' };
   function percent(v) { return empty(v) ? '-' : String(Number(v)).replace('.', ',') + '%'; }
   function settingText(N, s) {
@@ -201,12 +201,18 @@
       case 'time_days': {
         if (a === 'insert') {
           if (n.kind === 'off') return { head: 'a marcat ca zi libera ' + day(n.date), details: ['motivul: ' + (OFF_REASON[n.off_reason] || n.off_reason)].concat(n.note ? ['nota: ' + n.note] : []) };
+          if (n.kind === 'plan') return { head: 'a programat ziua de ' + day(n.date), details: ['interval ' + hour(n.start_time) + ' – ' + hour(n.end_time) + ' (' + dur(n.minutes) + ')'].concat(n.note ? ['nota: ' + n.note] : []) };
           return { head: 'a pontat ziua de ' + day(n.date), details: ['timp: ' + dur(n.minutes) +
             (empty(n.start_time) && empty(n.end_time) ? '' : ', interval ' + hour(n.start_time) + ' – ' + hour(n.end_time))].concat(n.note ? ['nota: ' + n.note] : []) };
         }
         if (a === 'delete') return { head: 'a sters definitiv pontajul din ' + day(o.date), details: [] };
+        if (soft === 'deleted' && n.kind === 'plan') return { head: 'a sters programul din ' + day(n.date), details: ['era ' + hour(n.start_time) + ' – ' + hour(n.end_time)] };
         if (soft === 'deleted') return { head: 'a sters pontajul din ' + day(n.date), details: [n.kind === 'off' ? 'era zi libera' : 'era ' + dur(n.minutes)] };
         if (soft === 'restored') return { head: 'a readus pontajul din ' + day(n.date), details: [] };
+        // o zi programata care se ponteaza ramane acelasi rand: felul trece din „programat” in „zi lucrata”
+        if (o.kind === 'plan' && n.kind === 'work') return { head: 'a pontat ziua programata de ' + day(n.date), details: ['timp: ' + dur(n.minutes) +
+          (empty(n.start_time) && empty(n.end_time) ? '' : ', interval ' + hour(n.start_time) + ' – ' + hour(n.end_time))].concat(changes(N, t, o, n).filter(function (c) { return !/^(felul|motivul): /.test(c); })) };
+        if (o.kind === 'plan' && n.kind === 'plan') return { head: 'a schimbat programul din ' + day(o.date), details: changes(N, t, o, n) };
         return { head: 'a corectat pontajul din ' + day(o.date), details: changes(N, t, o, n) };
       }
       case 'time_settings': {

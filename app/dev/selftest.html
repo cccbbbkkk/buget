@@ -171,7 +171,8 @@
             day('d4', '2026-12-07', 0, { kind: 'off', off_reason: 'leave' }),
             day('d5', '2026-12-08', 999, { deleted_at: '2026-12-08T16:00:00Z' }),
             day('d6', '2026-12-10', 300),
-            day('d7', '2026-12-11', 480, { updated_by: 'u-vechi' })],
+            day('d7', '2026-12-11', 480, { updated_by: 'u-vechi' }),
+            day('d8', '2026-12-16', 240, { kind: 'plan', start_time: '12:00:00', end_time: '16:00:00', note: 'program' })],
           invites: [{ id: 'i1', display_name: 'Mara', created_at: '2026-12-12T10:00:00Z' }],
           audit: [{ id: 1, at: '2026-12-12T10:00:00Z', user_id: 'u-1', table_name: 'wallet_invites', action: 'insert', row_id: 'i1', old_row: null,
             new_row: { id: 'i1', wallet_id: 'w', email: 'mara@exemplu.ro', display_name: 'Mara' } },
@@ -184,7 +185,9 @@
         var v = function (wb, r, c) { var x = wb.cells.get(K(r, c)); return x ? x.v : null; };
         var min = function (x) { return x === null ? null : Math.round(x * 1440); }; // durata Excel -> minute
         var zi = await B.xlsx.readWorkbook(buf, 'Zile');
-        check('export pontaj: un rand pe zi, si cel sters', zi.sheetNames.length === 7 && zi.maxRow === 8, zi.maxRow);
+        check('export pontaj: un rand pe zi, si cel sters si cel programat', zi.sheetNames.length === 7 && zi.maxRow === 9, zi.maxRow);
+        check('export pontaj: ziua programata are felul si intervalul, fara timp, norma sau venit', v(zi, 9, 3) === 'Programata' && v(zi, 9, 4) === null && v(zi, 9, 5) === null && v(zi, 9, 6) === null &&
+          v(zi, 9, 7) !== null && v(zi, 9, 8) !== null && v(zi, 9, 9) === null && v(zi, 9, 13) === null && v(zi, 9, 15) === 'program', [v(zi, 9, 3), v(zi, 9, 4), v(zi, 9, 5), v(zi, 9, 7), v(zi, 9, 13)].join('|'));
         check('export pontaj: ziua obisnuita (timp 4:00 ca durata, 4 ore zecimal, 10:00 - 14:00, norma, venit)', v(zi, 2, 2) === 'miercuri' && v(zi, 2, 3) === 'Lucrata' &&
           min(v(zi, 2, 5)) === 240 && v(zi, 2, 6) === 4 && min(v(zi, 2, 7)) === 600 && min(v(zi, 2, 8)) === 840 && min(v(zi, 2, 9)) === 240 &&
           v(zi, 2, 10) === 0 && v(zi, 2, 11) === 0 && v(zi, 2, 12) === 50 && v(zi, 2, 13) === 200, [v(zi, 2, 5), v(zi, 2, 7), v(zi, 2, 13)].join());
@@ -456,6 +459,29 @@
         check('pontaj: fara nicio zi pontata nu exista zile nepontate', P.unmarkedDays([], '2026-12-15').length === 0 && P.monthView([], settings, '2026-12', '2026-12-15').totals.unmarked === 0);
         check('pontaj: de sarbatori norma este 0', P.calcDay(w('2026-12-01', 60), settings[1], P.dayInfo('2026-12-01')).diff === 60);
 
+        // zilele programate (kind = plan): doar programul, nu timp lucrat; calendarul pe saptamani intregi
+        var pl = function (date, minutes) { return { id: 'p' + date, date: date, kind: 'plan', minutes: minutes, start_time: '10:00:00', end_time: '14:00:00' }; };
+        var planned = days.concat([pl('2026-12-09', 240), pl('2026-12-15', 240), pl('2026-12-17', 300), pl('2027-02-10', 240)]);
+        var vp = P.monthView(planned, settings, '2026-12', '2026-12-15'), tp = vp.totals;
+        check('pontaj: zilele programate nu schimba timpul, norma, soldul si numarul de zile pontate / libere', tp.worked === t.worked && tp.norm === t.norm && tp.balance === t.balance &&
+          tp.extra === t.extra && tp.missing === t.missing && tp.workDays === t.workDays && tp.offDays === t.offDays, j(tp));
+        check('pontaj: programul de azi incolo se aduna separat (azi 4:00 + 17 dec 5:00); cel trecut nu', tp.planned === 540 && tp.planDays === 2, j([tp.planned, tp.planDays]));
+        check('pontaj: o zi programata, trecuta si nepontata, ramane zi nepontata', P.unmarkedDays(planned, '2026-12-15').join() === un && tp.unmarked === 3 &&
+          vp.rows[8].unmarked && vp.rows[8].entry.kind === 'plan' && !vp.rows[14].unmarked, P.unmarkedDays(planned, '2026-12-15').join());
+        var rate60 = [{ id: 's1', valid_from: '2026-11-01', day_minutes: 240, hourly_rate: 60, overtime_percent: 100 }];
+        var withPlan = P.monthStats(planned, rate60, '2026-12', '2026-12-15').totals, noPlan = P.monthStats(days, rate60, '2026-12', '2026-12-15').totals;
+        check('pontaj: programul nu aduce venit si nu schimba venitul asteptat', noPlan.income > 0 && withPlan.income === noPlan.income && withPlan.expected === noPlan.expected, j([withPlan.income, withPlan.expected]));
+        check('pontaj: un program viitor nu lungeste istoricul pe luni si nu e „prima zi pontata”', P.history(planned, settings, '2026-12-15').length === 1 &&
+          P.unmarkedDays([pl('2026-12-01', 240), w('2026-12-10', 360)], '2026-12-15').join() === '2026-12-11,2026-12-14');
+        check('pontaj: saptamana incepe lunea', P.weekStart('2026-12-16') === '2026-12-14' && P.weekStart('2026-12-14') === '2026-12-14' && P.weekStart('2026-12-20') === '2026-12-14' && P.weekStart('2027-01-01') === '2026-12-28');
+        var weeks = P.monthWeeks(planned, settings, '2026-12', '2026-12-15');
+        check('pontaj: luna pe saptamani intregi (decembrie 2026: de luni 30 nov pana duminica 3 ian)', weeks.length === 5 && weeks[0].rows[0].date === '2026-11-30' && weeks[4].rows[6].date === '2027-01-03' &&
+          weeks.every(function (x) { return x.rows.length === 7; }), weeks.length);
+        check('pontaj: totalul saptamanii (30 nov - 6 dec: 14:00, +2:40 − 0:40; 14 - 20 dec: nimic pontat, programat 9:00)', weeks[0].totals.worked === 840 && weeks[0].totals.balance === 120 &&
+          weeks[2].totals.worked === 0 && weeks[2].totals.planned === 540 && weeks[1].totals.planned === 0, j([weeks[0].totals, weeks[2].totals]));
+        check('pontaj: februarie 2027 are exact patru saptamani; ianuarie 2027 incepe cu saptamana din decembrie', P.monthWeeks([], settings, '2027-02', '2026-12-15').length === 4 &&
+          P.monthWeeks([], settings, '2027-01', '2026-12-15')[0].rows[0].date === '2026-12-28');
+
         // banii: tarif 60 pana pe 9 dec, apoi 90 cu spor 150%
         var paid = [{ id: 's1', valid_from: '2026-11-01', day_minutes: 240, hourly_rate: 60, overtime_percent: 100 },
           { id: 's2', valid_from: '2026-12-10', day_minutes: 360, hourly_rate: 90, overtime_percent: 150 }];
@@ -482,6 +508,9 @@
         var d1b = Object.assign({}, d1, { minutes: 200, end_time: '13:20:00', note: 'plecat mai devreme' });
         var d2 = { id: 'd2', wallet_id: 'w', date: '2026-12-14', kind: 'off', minutes: 0, start_time: null, end_time: null, off_reason: 'leave', note: null, deleted_at: null };
         var s1 = { id: 's1', wallet_id: 'w', valid_from: '2026-12-01', day_minutes: 240, hourly_rate: 50, overtime_percent: 100, start_time: '10:00:00' };
+        var d3 = { id: 'd3', wallet_id: 'w', date: '2026-12-17', kind: 'plan', minutes: 240, start_time: '12:00:00', end_time: '16:00:00', off_reason: null, note: null, deleted_at: null };
+        var d3b = Object.assign({}, d3, { minutes: 300, end_time: '17:00:00' });
+        var d4 = Object.assign({}, d3, { id: 'd4', date: '2026-12-18', start_time: '09:00:00', end_time: '13:00:00', note: 'schimb' });
         var chron = [
           row(0, 'u-1', 'wallets', 'insert', null, { id: 'w', name: 'Pontaj', kind: 'time' }),
           row(0, 'u-1', 'wallet_members', 'insert', null, { wallet_id: 'w', user_id: 'u-1', display_name: 'Ana', role: 'admin' }),
@@ -490,7 +519,13 @@
           row(120, 'u-2', 'time_days', 'update', d1, d1b),
           row(180, 'u-1', 'time_days', 'insert', null, d2),
           row(240, 'u-1', 'time_days', 'update', d2, Object.assign({}, d2, { deleted_at: '2026-12-15T08:04:00Z' })),
-          row(300, 'u-1', 'time_settings', 'update', s1, Object.assign({}, s1, { hourly_rate: 55, overtime_percent: 150 }))
+          row(300, 'u-1', 'time_settings', 'update', s1, Object.assign({}, s1, { hourly_rate: 55, overtime_percent: 150 })),
+          // zi programata: scrisa, schimbata, pontata (acelasi rand trece din plan in work); alta, stearsa
+          row(360, 'u-1', 'time_days', 'insert', null, d3),
+          row(420, 'u-1', 'time_days', 'update', d3, d3b),
+          row(480, 'u-2', 'time_days', 'update', d3b, Object.assign({}, d3b, { kind: 'work' })),
+          row(540, 'u-2', 'time_days', 'insert', null, d4),
+          row(600, 'u-2', 'time_days', 'update', d4, Object.assign({}, d4, { deleted_at: '2026-12-15T08:10:00Z' }))
         ];
         var N = J.names({ users: { 'u-2': 'Dan' }, currency: 'RON' });
         var newest = chron.slice().reverse();
@@ -502,6 +537,8 @@
         check('jurnal pontaj: corectura facuta de celalalt membru', line(d[2]) === 'Dan a corectat pontajul din 15.12.2026 | timpul: 4:00 → 3:20 | pana la: 14:00 → 13:20 | nota: - → plecat mai devreme', line(d[2]));
         check('jurnal pontaj: zi libera si stergerea ei', line(d[3]) === 'Ana a marcat ca zi libera 14.12.2026 | motivul: concediu' && line(d[4]) === 'Ana a sters pontajul din 14.12.2026 | era zi libera', line(d[3]) + ' / ' + line(d[4]));
         check('jurnal pontaj: configurare modificata', line(d[5]) === 'Ana a modificat configurarea de la 01.12.2026 | tariful pe ora: 50,00 → 55,00 | sporul: 100% → 150%', line(d[5]));
+        check('jurnal pontaj: zi programata si programul schimbat', line(d[6]) === 'Ana a programat ziua de 17.12.2026 | interval 12:00 – 16:00 (4:00)' && line(d[7]) === 'Ana a schimbat programul din 17.12.2026 | timpul: 4:00 → 5:00 | pana la: 16:00 → 17:00', line(d[6]) + ' / ' + line(d[7]));
+        check('jurnal pontaj: ziua programata pontata; un program sters', line(d[8]) === 'Dan a pontat ziua programata de 17.12.2026 | timp: 5:00, interval 12:00 – 17:00' && line(d[10]) === 'Dan a sters programul din 18.12.2026 | era 09:00 – 13:00', line(d[8]) + ' / ' + line(d[10]));
       }
       // Portofelul de grup (js/grup.js): impartirea, soldurile, rambursarile propuse, filtrul si sortarea.
       function groupCheck() {

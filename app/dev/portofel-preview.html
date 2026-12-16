@@ -133,13 +133,26 @@
           if (dow === 0) continue;
           if (dow === 6) { if (n > 7 && n < 15) tdays.push(work(120, '09:00:00', '11:00:00', 'livrare urgenta')); continue; }
           workIndex++;
-          if (workIndex === 4 || workIndex === 9) continue; // nepontate
+          if (workIndex === 4) continue; // nepontata
+          // programata si ramasa nepontata
+          if (workIndex === 9) { tdays.push(Object.assign({}, base, { kind: 'plan', minutes: 240, start_time: '12:00:00', end_time: '16:00:00', off_reason: null, note: null })); continue; }
           if (workIndex === 6) tdays.push(Object.assign({}, base, { kind: 'off', minutes: 0, start_time: null, end_time: null, off_reason: 'leave', note: null }));
           else if (workIndex === 3) tdays.push(work(200, '10:00:00', '13:20:00', 'plecat mai devreme', U2));
           else if (workIndex === 7) tdays.push(work(300, '10:00:00', '15:00:00', 'sedinta lunga'));
           else tdays.push(work(240, '10:00:00', '14:00:00'));
         }
         var firstSet = isoDay(back(40)), lastDay = tdays[tdays.length - 1], shortDay = tdays[2];
+        // programul zilelor viitoare (kind = plan): urmatoarele zile lucratoare, cu intervale diferite; ?pontaj&program: si azi
+        var plans = [['12:00:00', '16:00:00', null], ['09:00:00', '13:00:00', 'schimb cu colega'], null, ['10:00:00', '14:00:00', null], ['10:00:00', '15:30:00', 'inventar']];
+        for (var ahead = /[?&]program(&|$)/.test(location.search) ? 0 : 1, slot = 0; slot < plans.length && ahead < 20; ahead++) {
+          var fd = back(-ahead), fk = isoDay(fd);
+          if (fd.getDay() === 0 || fd.getDay() === 6) continue;
+          var pl = plans[slot++];
+          if (!pl) continue;
+          var mins = function (x) { return Number(x.slice(0, 2)) * 60 + Number(x.slice(3, 5)); };
+          tdays.push({ id: 'p' + ahead, date: fk, created_by: U1, created_at: isoDay(back(1)) + 'T15:00:00Z', updated_by: null, updated_at: isoDay(back(1)) + 'T15:00:00Z',
+            kind: 'plan', minutes: mins(pl[1]) - mins(pl[0]), start_time: pl[0], end_time: pl[1], off_reason: null, note: pl[2] });
+        }
         var ts1 = { id: 's1', wallet_id: T, valid_from: firstSet, day_minutes: 240, hourly_rate: 50, overtime_percent: 100, start_time: '10:00:00' };
         data = {
           wallet_members: [
@@ -273,12 +286,21 @@
       if (!q.has('pontaj')) return;
       var only = function (id) { document.querySelectorAll('section.card').forEach(function (c) { if (c.id !== id && c.id !== 'portofele') c.hidden = true; }); };
       var short = window.previewShortDay, label = short.slice(8) + '.' + short.slice(5, 7) + '.' + short.slice(0, 4);
+      // casuta zilei scurte din calendar (eticheta ei e „marti, 08.12.2026: ...”)
+      var cell = function () { return document.querySelector('#luna .cal-day[aria-label*="' + label + ':"]'); };
       setTimeout(function () {
         // ziua scurta poate fi in luna dinainte
-        if ((q.has("corectez") || q.has("istoric")) && !document.querySelector("#luna button[aria-label$=\": " + label + "\"]")) document.querySelector("#luna button[aria-label=\"Luna anterioara\"]").click();
-        if (q.has('formular')) { document.querySelectorAll('#azi .row button')[1].click(); only('azi'); }
-        if (q.has('liber')) { document.querySelectorAll('#azi .row button')[2].click(); only('azi'); }
-        if (q.has('corectez')) { document.querySelector('#luna button[aria-label="Corecteaza: ' + label + '"]').click(); only('azi'); }
+        if ((q.has("corectez") || q.has("istoric")) && !cell()) document.querySelector("#luna button[aria-label=\"Luna anterioara\"]").click();
+        if (q.has('formular')) { document.querySelectorAll('#azi .row button')[1].click(); only('luna'); }
+        if (q.has('liber')) { document.querySelectorAll('#azi .row button')[2].click(); only('luna'); }
+        if (q.has('corectez')) { cell().click(); document.querySelector('#ziua button[aria-label="Modifica: ' + label + '"]').click(); only('luna'); }
+        // calendarul: ?pontaj&luna (doar cardul); &programat: o zi programata aleasa; &programez: o zi viitoare goala (formular pe
+        // „Programat”); &intreaga: „Luna intreaga” (pe telefon); &inainte: saptamana urmatoare (telefon) si luna urmatoare (lat);
+        // &program: si azi are program
+        if (q.has('programat')) { document.querySelector('#luna .cal-day.plan:not(.other)[aria-label*="programat"]:not([aria-label*="nepontat"])').click(); only('luna'); }
+        if (q.has('programez')) { var free = document.querySelectorAll('#luna .cal-day:not(.free):not(.other)[aria-label$=": nimic"]'); free[free.length - 1].click(); only('luna'); }
+        if (q.has('intreaga')) { Array.prototype.filter.call(document.querySelectorAll('#luna .row button'), function (b) { return b.textContent === 'Luna intreaga'; })[0].click(); only('luna'); }
+        if (q.has('inainte')) { document.querySelector('#luna button[aria-label="Saptamana urmatoare"]').click(); only('luna'); }
         if (q.has('luna')) only('luna');
         // ?pontaj&situatia (cu &nepontate: lista zilelor nepontate deschisa), ?pontaj&peluni, ?pontaj&grafice
         if (q.has('nepontate')) document.querySelector('#situatia .tile button').click();
@@ -295,11 +317,11 @@
         if (q.has('configurare')) { document.querySelector('#configurare summary').click(); document.querySelector('#configurare p > button').click(); only('configurare'); }
         // ?pontaj&membri: cardul comun de membri, deschis de regula generala de mai jos
         if (q.has('jurnal')) { document.querySelector('#jurnal summary').click(); only('jurnal'); }
-        if (q.has('istoric')) { document.querySelector('#luna button[aria-label="Istoric: ' + label + '"]').click(); only('jurnal'); }
+        if (q.has('istoric')) { cell().click(); document.querySelector('#ziua button[aria-label="Istoric: ' + label + '"]').click(); only('jurnal'); }
         if (q.has('nou')) { document.querySelectorAll('#portofele button')[1].click(); }
         if (q.has('tastez')) {
           document.querySelectorAll('#azi .row button')[1].click();
-          var form = document.querySelector('#azi form'), times = form.querySelectorAll('input[type="time"]');
+          var form = document.querySelector('#ziua form'), times = form.querySelectorAll('input[type="time"]');
           times[0].value = '09:00'; times[0].dispatchEvent(new Event('change'));
           times[1].value = '14:30'; times[1].dispatchEvent(new Event('change'));
           document.body.setAttribute('data-tastez', form.querySelector('input[type="text"]').value + ' | ' + form.querySelector('[role="status"]').textContent);
@@ -310,7 +332,7 @@
           document.querySelectorAll('#view *').forEach(function (n) { var r = n.getBoundingClientRect(); if (r.right > innerWidth + 1 && !n.closest('.scroll')) wide.push(n.tagName + '.' + n.className + ':' + Math.round(r.right)); });
           document.body.setAttribute('data-w', innerWidth + '/' + document.documentElement.scrollWidth + ' ' + wide.slice(0, 8).join(' '));
         }
-        document.body.setAttribute('data-gata', document.querySelectorAll('#luna tbody tr').length + ' zile, ' + document.querySelectorAll('#luna .chip.neg').length + ' nepontate');
+        document.body.setAttribute('data-gata', document.querySelectorAll('#luna .cal-day').length + ' zile, ' + document.querySelectorAll('#luna .cal-day.plan').length + ' programate, ' + document.querySelectorAll('#luna .chip.neg').length + ' nepontate');
       }, 400);
     })();
     if (new URLSearchParams(location.search).has('edit')) {
