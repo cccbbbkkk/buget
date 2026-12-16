@@ -102,7 +102,7 @@
       passwordCard: passwordCard, membersCard: membersCard, walletKey: WALLET_KEY
     }));
   }
-  function render() { show(isGroup() ? grp().view() : isTime() ? tm().view() : viewMain()); }
+  function render() { show(isGroup() ? grp().view() : isTime() ? tm().view() : state.all ? viewAll() : viewMain()); }
   async function refresh(text) {
     if (isGroup()) await grp().load(); else if (isTime()) await tm().load(); else await loadData();
     render();
@@ -287,7 +287,7 @@
   function accountById(id) { return state.accounts.filter(function (a) { return a.id === id; })[0] || null; }
 
   function entryCard() {
-    var tx = state.editingTx ? state.transactions.filter(function (t) { return t.id === state.editingTx; })[0] : null;
+    var tx = state.editingTx ? txPool().filter(function (t) { return t.id === state.editingTx; })[0] : null;
     var kind = tx ? tx.kind : state.formKind;
     var isTransfer = kind === 'transfer', isExpense = kind === 'expense';
     var usable = function (id) { return function (a) { return a.active || (tx && id && tx[id] === a.id); }; };
@@ -314,7 +314,7 @@
     var note = el('input', { type: 'text', maxlength: 200, placeholder: 'nota (optional)', value: tx ? tx.note : null });
     var newTag = el('input', { type: 'text', maxlength: 40, placeholder: 'eticheta noua (optional)', autocomplete: 'off' });
     var save = el('button', { type: 'submit', class: 'primary' }, tx ? 'Salveaza corectura' : 'Salveaza');
-    var cancel = tx ? el('button', { type: 'button', onclick: function () { state.editingTx = null; state.draftTags = {}; show(viewMain()); } }, 'Renunta') : null;
+    var cancel = tx ? el('button', { type: 'button', onclick: function () { state.editingTx = null; state.draftTags = {}; render(); } }, 'Renunta') : null;
 
     // „Suma primita” apare doar la transfer intre conturi cu monede diferite.
     function differentCurrencies() {
@@ -487,60 +487,173 @@
   }
 
   // ---------------------------------------------------------------- lista
-  function listCard() {
-    var month = today().slice(0, 7);
-    var spent = 0, earned = 0;
-    state.transactions.forEach(function (t) {
-      if (t.date.slice(0, 7) !== month) return;
-      if (t.kind === 'expense') spent += Number(t.amount) + Number(t.tip);
-      else if (t.kind === 'income') earned += Number(t.amount);
-    });
+  var TX_FIRST = 8, TX_MORE = 15;
+  var TX_COLS = 'id, kind, date, amount, tip, merchant, note, account_id, to_account_id, to_amount, category_id, created_at, transaction_tags (tag_id)';
+  var MONTHS = ['ianuarie', 'februarie', 'martie', 'aprilie', 'mai', 'iunie', 'iulie', 'august', 'septembrie', 'octombrie', 'noiembrie', 'decembrie'];
+  // miscarile cunoscute paginii: cele mai noi 50 si, cand e deschis ecranul „Toate miscarile”, luna aleasa acolo
+  function txPool() { return state.all ? state.all.rows.concat(state.transactions) : state.transactions; }
+  function txNames() {
     var names = {}, tagNames = {}, currency = {};
     state.categories.forEach(function (c) { names[c.id] = c.name; });
     state.accounts.forEach(function (a) { names[a.id] = a.name; currency[a.id] = a.currency; });
     state.tags.forEach(function (t) { tagNames[t.id] = t.name; });
-
-    var rows = state.transactions.map(function (t) {
-      var tags = (t.transaction_tags || []).map(function (x) { return tagNames[x.tag_id]; }).filter(Boolean);
-      var isTransfer = t.kind === 'transfer', isIncome = t.kind === 'income';
-      var what = isTransfer ? 'Transfer' : (names[t.category_id] || '-');
-      var where = isTransfer ? (names[t.account_id] || '-') + ' → ' + (names[t.to_account_id] || '-') : (names[t.account_id] || '-');
-      var sign = isIncome ? '+' : isTransfer ? '' : '−';
-      var label = kindName(t.kind) + ' de ' + nf2.format(Number(t.amount));
-      return el('tr', null,
-        el('td', null, t.date.slice(8) + '.' + t.date.slice(5, 7)),
-        el('td', null, what, isIncome ? el('div', { class: 'muted' }, 'venit') : null,
-          t.merchant ? el('div', { class: 'muted' }, t.merchant) : null, t.note ? el('div', { class: 'muted' }, t.note) : null,
-          tags.length ? el('div', { class: 'chips' }, tags.map(function (n) { return el('span', { class: 'chip' }, n); })) : null),
-        el('td', null, where),
-        el('td', { class: 'n' }, sign + nf2.format(Number(t.amount)),
-          Number(t.tip) ? el('div', { class: 'muted' }, '+ ' + nf2.format(Number(t.tip)) + ' bacsis') : null,
-          isTransfer && t.to_amount !== null ? el('div', { class: 'muted' }, 'primit ' + nf2.format(Number(t.to_amount)) + ' ' + (currency[t.to_account_id] || '')) : null),
-        el('td', { class: 'actions' }, el('button', { type: 'button', 'aria-label': 'Corecteaza: ' + label, onclick: function () {
-          state.editingTx = t.id; state.draftTags = {};
-          (t.transaction_tags || []).forEach(function (x) { state.draftTags[x.tag_id] = true; });
-          message(''); show(viewMain());
-          var card = $('cheltuiala'); if (card) card.scrollIntoView({ block: 'start' });
-        } }, 'Modifica'), el('button', { type: 'button', 'aria-label': 'Istoric: ' + label, onclick: function () {
-          showHistory({ id: t.id, key: 'transaction_id', label: '„' + what + (t.merchant ? ', ' + t.merchant : '') + '” din ' + t.date.slice(8) + '.' + t.date.slice(5, 7) + '.' + t.date.slice(0, 4) });
-        } }, 'Istoric'), el('button', { type: 'button', class: 'danger', 'aria-label': 'Sterge: ' + label, onclick: async function () {
-          if (!window.confirm('Stergi: ' + label + '?')) return;
-          var res = await db.from('transactions').update({ deleted_at: new Date().toISOString() }).eq('id', t.id);
-          if (res.error) return message(explain(res.error), true);
-          if (state.editingTx === t.id) state.editingTx = null;
-          await refresh('Sters: ' + label + '.');
-        } }, 'Sterge')));
+    return { names: names, tagNames: tagNames, currency: currency };
+  }
+  function txTags(t, L) { return (t.transaction_tags || []).map(function (x) { return L.tagNames[x.tag_id]; }).filter(Boolean); }
+  function txSums(list) {
+    var spent = 0, earned = 0;
+    list.forEach(function (t) {
+      if (t.kind === 'expense') spent += Number(t.amount) + Number(t.tip);
+      else if (t.kind === 'income') earned += Number(t.amount);
     });
+    return { spent: spent, earned: earned };
+  }
+  // Cautarea: fara majuscule si fara diacritice; fiecare cuvant scris trebuie sa apara undeva in textele miscarii.
+  function plain(text) { return String(text === null || text === undefined ? '' : text).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''); }
+  function matches(texts, query) {
+    var hay = plain(texts.join(' '));
+    return plain(query).split(/\s+/).filter(Boolean).every(function (w) { return hay.indexOf(w) >= 0; });
+  }
+  function shiftMonth(month, by) {
+    var n = Number(month.slice(0, 4)) * 12 + Number(month.slice(5, 7)) - 1 + by;
+    return Math.floor(n / 12) + '-' + ('0' + (n % 12 + 1)).slice(-2);
+  }
 
-    return el('section', { class: 'card' },
+  function txRow(t, L) {
+    var names = L.names, tags = txTags(t, L);
+    var isTransfer = t.kind === 'transfer', isIncome = t.kind === 'income';
+    var what = isTransfer ? 'Transfer' : (names[t.category_id] || '-');
+    var where = isTransfer ? (names[t.account_id] || '-') + ' → ' + (names[t.to_account_id] || '-') : (names[t.account_id] || '-');
+    var sign = isIncome ? '+' : isTransfer ? '' : '−';
+    var label = kindName(t.kind) + ' de ' + nf2.format(Number(t.amount));
+    return el('tr', null,
+      el('td', null, t.date.slice(8) + '.' + t.date.slice(5, 7)),
+      el('td', null, what, isIncome ? el('div', { class: 'muted' }, 'venit') : null,
+        t.merchant ? el('div', { class: 'muted' }, t.merchant) : null, t.note ? el('div', { class: 'muted' }, t.note) : null,
+        tags.length ? el('div', { class: 'chips' }, tags.map(function (n) { return el('span', { class: 'chip' }, n); })) : null),
+      el('td', null, where),
+      el('td', { class: 'n' }, sign + nf2.format(Number(t.amount)),
+        Number(t.tip) ? el('div', { class: 'muted' }, '+ ' + nf2.format(Number(t.tip)) + ' bacsis') : null,
+        isTransfer && t.to_amount !== null ? el('div', { class: 'muted' }, 'primit ' + nf2.format(Number(t.to_amount)) + ' ' + (L.currency[t.to_account_id] || '')) : null),
+      el('td', { class: 'actions' }, el('button', { type: 'button', 'aria-label': 'Corecteaza: ' + label, onclick: function () {
+        state.editingTx = t.id; state.draftTags = {};
+        (t.transaction_tags || []).forEach(function (x) { state.draftTags[x.tag_id] = true; });
+        message(''); render();
+        var card = $('cheltuiala'); if (card) card.scrollIntoView({ block: 'start' });
+      } }, 'Modifica'), el('button', { type: 'button', 'aria-label': 'Istoric: ' + label, onclick: function () {
+        showHistory({ id: t.id, key: 'transaction_id', label: '„' + what + (t.merchant ? ', ' + t.merchant : '') + '” din ' + t.date.slice(8) + '.' + t.date.slice(5, 7) + '.' + t.date.slice(0, 4) });
+      } }, 'Istoric'), el('button', { type: 'button', class: 'danger', 'aria-label': 'Sterge: ' + label, onclick: async function () {
+        if (!window.confirm('Stergi: ' + label + '?')) return;
+        var res = await db.from('transactions').update({ deleted_at: new Date().toISOString() }).eq('id', t.id);
+        if (res.error) return message(explain(res.error), true);
+        if (state.editingTx === t.id) state.editingTx = null;
+        await refresh('Sters: ' + label + '.');
+      } }, 'Sterge')));
+  }
+  function txTable(rows) {
+    return el('div', { class: 'scroll' }, el('table', null,
+      el('thead', null, el('tr', null, el('th', { scope: 'col' }, 'Data'), el('th', { scope: 'col' }, 'Ce'), el('th', { scope: 'col' }, 'Cont'),
+        el('th', { scope: 'col', class: 'n' }, 'Suma'), el('th', { scope: 'col' }, ''))),
+      el('tbody', null, rows)));
+  }
+
+  function listCard() {
+    var month = today().slice(0, 7), L = txNames();
+    var sums = txSums(state.transactions.filter(function (t) { return t.date.slice(0, 7) === month; }));
+
+    // se arata cele mai noi TX_FIRST; „Mai multe” adauga cate TX_MORE, pana la cele incarcate (50); restul sunt in „Toate miscarile”
+    var shown = Math.min(state.transactions.length, state.txShown || TX_FIRST), left = state.transactions.length - shown;
+    var again = function (n) { state.txShown = n; show(viewMain()); };
+    var rows = state.transactions.slice(0, shown).map(function (t) { return txRow(t, L); });
+
+    return el('section', { class: 'card', id: 'miscari' },
       el('h2', null, 'Ultimele miscari'),
-      el('p', { class: 'muted' }, 'Luna aceasta, din cele afisate: cheltuit ' + nf2.format(spent) + ' (cu bacsis), incasat ' + nf2.format(earned) + '. Transferurile nu sunt nici cheltuieli, nici venituri.'),
-      rows.length
-        ? el('div', { class: 'scroll' }, el('table', null,
-          el('thead', null, el('tr', null, el('th', { scope: 'col' }, 'Data'), el('th', { scope: 'col' }, 'Ce'), el('th', { scope: 'col' }, 'Cont'),
-            el('th', { scope: 'col', class: 'n' }, 'Suma'), el('th', { scope: 'col' }, ''))),
-          el('tbody', null, rows)))
-        : el('p', { class: 'muted' }, 'Nicio miscare inca. Adauga prima mai sus.'));
+      el('p', { class: 'muted' }, 'Luna aceasta, din cele mai noi ' + state.transactions.length + ' miscari: cheltuit ' + nf2.format(sums.spent) + ' (cu bacsis), incasat ' + nf2.format(sums.earned) + '. Transferurile nu sunt nici cheltuieli, nici venituri.'),
+      rows.length ? txTable(rows) : el('p', { class: 'muted' }, 'Nicio miscare inca. Adauga prima mai sus.'),
+      rows.length ? el('div', { class: 'row', id: 'mai-multe' },
+        left > 0 ? el('button', { type: 'button', onclick: function () { again(shown + TX_MORE); } }, 'Mai multe (inca ' + Math.min(TX_MORE, left) + ')') : null,
+        shown > TX_FIRST ? el('button', { type: 'button', onclick: function () { again(TX_FIRST); } }, 'Mai putine') : null,
+        el('button', { type: 'button', id: 'btn-toate', onclick: openAll }, 'Toate miscarile'),
+        el('span', { class: 'muted' }, shown + ' din ' + state.transactions.length + (left > 0 || state.transactions.length < 50 ? '' : ' (cele mai noi 50)'))) : null);
+  }
+
+  // ---------------------------------------------------------------- ecranul „Toate miscarile”
+  // Doar lista, pe luni, cu cautare; se cere bazei numai luna aleasa, deci pagina principala nu se lungeste.
+  // state.all = { month: 'AAAA-LL', q: textul cautat, rows: miscarile lunii, first: data celei mai vechi miscari, history }
+  async function loadAll() {
+    var a = state.all, w = state.wallet.id, month = a.month;
+    var jobs = [db.from('transactions').select(TX_COLS).eq('wallet_id', w).is('deleted_at', null)
+      .gte('date', month + '-01').lt('date', shiftMonth(month, 1) + '-01')
+      .order('date', { ascending: false }).order('created_at', { ascending: false }).limit(2000)];
+    if (!a.first) jobs.push(db.from('transactions').select('date').eq('wallet_id', w).is('deleted_at', null).order('date').limit(1));
+    var res = await Promise.all(jobs);
+    if (res[0].error) throw res[0].error;
+    if (state.all !== a || a.month !== month) return; // intre timp s-a ales alta luna sau s-a inchis ecranul
+    a.rows = res[0].data;
+    if (res[1] && !res[1].error) a.first = res[1].data.length ? res[1].data[0].date : today();
+  }
+  async function openAll() {
+    state.all = { month: today().slice(0, 7), q: '', rows: [], first: null, history: false };
+    state.editingTx = null; state.draftTags = {};
+    await goMonth(state.all.month);
+    window.scrollTo(0, 0);
+  }
+  function closeAll() {
+    state.all = null; state.editingTx = null; state.draftTags = {};
+    message(''); render();
+    var card = $('miscari'); if (card) card.scrollIntoView({ block: 'start' });
+  }
+  async function goMonth(month) {
+    var a = state.all;
+    a.month = month; message('');
+    try { await loadAll(); } catch (err) { a.rows = []; message(explain(err), true); }
+    if (state.all === a && a.month === month) render();
+  }
+  function allCard() {
+    var a = state.all, L = txNames(), now = today().slice(0, 7);
+    var title = MONTHS[Number(a.month.slice(5, 7)) - 1] + ' ' + a.month.slice(0, 4);
+    var firstYear = Math.min(Number((a.first || today()).slice(0, 4)), Number(a.month.slice(0, 4)));
+    var lastYear = Math.max(Number(now.slice(0, 4)), Number(a.month.slice(0, 4)));
+    var years = [];
+    for (var y = lastYear; y >= firstYear; y--) years.push([String(y), String(y)]);
+    var pickMonth = function () { goMonth(yearSel.value + '-' + monthSel.value); };
+    var monthSel = el('select', { 'aria-label': 'Luna', onchange: pickMonth },
+      options(MONTHS.map(function (m, i) { return [('0' + (i + 1)).slice(-2), m]; }), a.month.slice(5, 7)));
+    var yearSel = el('select', { 'aria-label': 'Anul', onchange: pickMonth }, options(years, a.month.slice(0, 4)));
+
+    // lista se reface pe loc la fiecare litera tastata, fara sa se redeseneze campul de cautare
+    var body = el('div', { id: 'toate-lista' });
+    function fill() {
+      var list = a.rows.filter(function (t) {
+        return matches([L.names[t.category_id], t.kind === 'transfer' ? 'transfer' : '', t.merchant, t.note, L.names[t.account_id], L.names[t.to_account_id]].concat(txTags(t, L)), a.q);
+      });
+      var sums = txSums(list), filtered = list.length !== a.rows.length;
+      body.textContent = '';
+      add(body, [
+        el('p', { class: 'muted', id: 'toate-suma' }, (filtered ? list.length + ' din ' + a.rows.length + ' miscari se potrivesc cautarii' : title + ': ' + a.rows.length + (a.rows.length === 1 ? ' miscare' : ' miscari')) +
+          (list.length ? '; cheltuit ' + nf2.format(sums.spent) + ' (cu bacsis), incasat ' + nf2.format(sums.earned) + '.' : '.')),
+        list.length ? txTable(list.map(function (t) { return txRow(t, L); }))
+          : el('p', { class: 'muted' }, a.rows.length ? 'Nicio miscare din ' + title + ' nu se potriveste cautarii.' : 'Nicio miscare in ' + title + '.'),
+        a.rows.length >= 2000 ? el('p', { class: 'note' }, 'Luna are peste 2000 de miscari; se arata cele mai noi 2000.') : null]);
+    }
+    var search = el('input', { type: 'search', id: 'toate-cauta', placeholder: 'comerciant, nota, categorie, eticheta, cont', autocomplete: 'off', value: a.q || null,
+      oninput: function () { a.q = search.value; fill(); } });
+    fill();
+
+    return el('section', { class: 'card', id: 'toate' },
+      el('p', null, el('button', { type: 'button', onclick: closeAll }, '‹ Inapoi la portofel')),
+      el('h2', null, 'Toate miscarile'),
+      el('p', { class: 'muted' }, 'Portofel: ' + state.wallet.name + '. Cate o luna pe rand; cautarea priveste luna aleasa.'),
+      el('div', { class: 'row', id: 'toate-luna' },
+        el('button', { type: 'button', 'aria-label': 'Luna anterioara', onclick: function () { goMonth(shiftMonth(a.month, -1)); } }, '‹ Inapoi'),
+        monthSel, yearSel,
+        el('button', { type: 'button', 'aria-label': 'Luna urmatoare', onclick: function () { goMonth(shiftMonth(a.month, 1)); } }, 'Inainte ›'),
+        a.month !== now ? el('button', { type: 'button', onclick: function () { goMonth(now); } }, 'Luna curenta') : null),
+      el('label', { class: 'field wide' }, el('span', null, 'Cauta in luna'), search),
+      body);
+  }
+  function viewAll() {
+    return [state.showPassword ? passwordCard() : null, state.editingTx ? entryCard() : null, allCard(), state.all.history ? journalCard() : null];
   }
 
   // ---------------------------------------------------------------- grafice
@@ -877,12 +990,13 @@
       state.members.forEach(function (x) { users[x.user_id] = x.display_name; });
       return { users: users, accounts: m(state.accounts, function (a) { return { name: a.name, currency: a.currency }; }),
         categories: m(state.categories, function (c) { return c.name; }), tags: m(state.tags, function (t) { return t.name; }),
-        transactions: m(state.transactions, function (t) { return t; }) };
+        transactions: m(txPool(), function (t) { return t; }) };
     } });
   }
   // „Istoric” pe un rand: jurnalul doar pentru acea miscare, deschis si adus in ecran
   function showHistory(subject) {
     B.jurnal.focus(state.wallet.id, subject);
+    if (state.all) state.all.history = true;
     message(''); render();
     var card = $('jurnal'); if (card) card.scrollIntoView({ block: 'start' });
   }
@@ -899,7 +1013,7 @@
       db.from('account_balances').select('account_id, balance').eq('wallet_id', w),
       db.from('categories').select('id, name, kind, active').eq('wallet_id', w).order('sort_order'),
       db.from('tags').select('id, name, active').eq('wallet_id', w).order('name'),
-      db.from('transactions').select('id, kind, date, amount, tip, merchant, note, account_id, to_account_id, to_amount, category_id, created_at, transaction_tags (tag_id)')
+      db.from('transactions').select(TX_COLS)
         .eq('wallet_id', w).is('deleted_at', null).order('date', { ascending: false }).order('created_at', { ascending: false }).limit(50),
       // cheltuielile lunii curente, pentru grafice (lista de mai sus se opreste la 50 de miscari)
       db.from('transactions').select('kind, date, amount, tip, account_id, category_id, transaction_tags (tag_id)')
@@ -920,6 +1034,7 @@
     state.monthTx = results[6].data;
     state.importCount = results[7].count || 0;
     state.emptyAccounts = state.importCount ? [] : await emptyAccounts(w);
+    if (state.all) await loadAll();
   }
 
   // Conturile fara nicio miscare (nici stearsa), fara constatari lunare si cu sold de pornire 0: de obicei ramase dupa
@@ -955,6 +1070,7 @@
       if (!saved) try { saved = window.localStorage.getItem(WALLET_KEY); } catch (e) { /* fara stocare locala */ }
       var pick = ((!joined || want) && members.data.filter(function (m) { return m.wallet_id === saved; })[0]) || members.data[0];
       var changed = !state.wallet || state.wallet.id !== pick.wallet_id;
+      if (changed) state.all = null;
       state.member = pick;
       state.wallet = pick.wallets;
       try { window.localStorage.setItem(WALLET_KEY, pick.wallet_id); } catch (e) { /* fara stocare locala */ }
@@ -1005,5 +1121,5 @@
   });
   if (linkError) message('Linkul de intrare nu mai este valabil (' + linkError + '). Cere unul nou.', true);
 
-  B.portofel = { parseAmount: parseAmount, previewImport: function (d, name) { setImportPlan(d, name); show(viewMain()); } };
+  B.portofel = { parseAmount: parseAmount, matches: matches, shiftMonth: shiftMonth, previewImport: function (d, name) { setImportPlan(d, name); show(viewMain()); } };
 })(window.Buget = window.Buget || {});

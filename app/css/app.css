@@ -320,3 +320,7 @@ ol.log .muted { font-size: 13px; }
   .cal-day .short { display: block; font-variant-numeric: tabular-nums; line-height: 1.2; overflow: hidden; }
   .cal-day .short.neg { font-size: 15px; font-weight: 600; }
 }
+
+/* „Mai multe” sub listele scurtate (portofel personal, grup) */
+#mai-multe { margin-top: 8px; }
+#toate-luna { margin-bottom: 10px; }

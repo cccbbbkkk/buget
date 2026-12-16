@@ -484,6 +484,7 @@
     }
 
     // ---------------------------------------------------------------- lista, cu filtrul „doar ale mele” si sortare
+    var LIST_FIRST = 8, LIST_MORE = 15;
     function listCard() {
       var mine = me(), n = names();
       if (g.filter !== 'all' && !person(g.filter.slice(2))) g.filter = 'all'; // participant sters intre timp
@@ -505,9 +506,12 @@
         });
         list = sortEntries(list, g.sort, n, who);
         var sumAll = 0, sumShare = 0;
-        var rows = list.map(function (e) {
+        // totalurile de jos aduna toata lista filtrata; pe ecran se arata primele LIST_FIRST, „Mai multe” adauga cate LIST_MORE
+        var shown = Math.min(list.length, g.shown || LIST_FIRST), left = list.length - shown;
+        var rows = list.map(function (e, index) {
           var isTransfer = e.kind === 'transfer', share = who ? shareOf(e, who) : 0;
           if (!isTransfer) { sumAll += cents(e.amount); sumShare += share; }
+          if (index >= shown) return null;
           var label = e.title + ', ' + money(cents(e.amount)) + ' ' + cur();
           return el('tr', null,
             el('td', null, dayText(e.date)),
@@ -542,20 +546,25 @@
         var meFilter = mine && g.filter === 'p:' + mine.id;
         if (g.filter !== 'all') ctx.add(box, el('p', { class: 'muted' }, 'Apar doar cheltuielile platite de ' + (meFilter ? 'tine' : n[g.filter.slice(2)]) +
           ' sau la care ' + (meFilter ? 'ai' : 'a') + ' participat, plus rambursarile ' + (meFilter ? 'tale' : 'lui') + '.'));
-        ctx.add(box, rows.length
+        ctx.add(box, [rows.length
           ? el('div', { class: 'scroll' }, el('table', null,
             el('thead', null, el('tr', null, el('th', { scope: 'col' }, 'Data'), el('th', { scope: 'col' }, 'Ce'), el('th', { scope: 'col' }, 'A platit'),
               el('th', { scope: 'col', class: 'n' }, 'Suma'), who ? el('th', { scope: 'col', class: 'n' }, mine && who === mine.id ? 'Partea mea' : 'Partea: ' + n[who]) : null,
               el('th', { scope: 'col' }, ''))),
-            el('tbody', null, rows),
-            el('tfoot', null, el('tr', null, el('td', null, ''), el('td', null, rows.length + (rows.length === 1 ? ' rand' : ' randuri')), el('td', null, ''),
+            el('tbody', null, rows.filter(Boolean)),
+            el('tfoot', null, el('tr', null, el('td', null, ''), el('td', null, (left > 0 ? 'toate cele ' : '') + rows.length + (rows.length === 1 ? ' rand' : ' randuri')), el('td', null, ''),
               el('td', { class: 'n' }, money(sumAll)), who ? el('td', { class: 'n' }, money(sumShare)) : null, el('td', null, '')))))
           : el('p', { class: 'muted' }, g.entries.length ? 'Nicio cheltuiala nu se potriveste cu filtrul.' : 'Nicio cheltuiala inca. Adaug-o pe prima mai sus.'),
-          rows.length ? el('p', { class: 'muted' }, 'Totalurile de jos aduna doar cheltuielile, fara rambursari.') : null);
+          rows.length && (left > 0 || shown > LIST_FIRST) ? el('div', { class: 'row', id: 'mai-multe' },
+            left > 0 ? el('button', { type: 'button', onclick: function () { g.shown = shown + LIST_MORE; draw(); } }, 'Mai multe (inca ' + Math.min(LIST_MORE, left) + ')') : null,
+            left > LIST_MORE ? el('button', { type: 'button', onclick: function () { g.shown = list.length; draw(); } }, 'Toate (' + list.length + ')') : null,
+            shown > LIST_FIRST ? el('button', { type: 'button', onclick: function () { g.shown = 0; draw(); } }, 'Mai putine') : null,
+            el('span', { class: 'muted' }, shown + ' din ' + list.length)) : null,
+          rows.length ? el('p', { class: 'muted' }, 'Totalurile de jos aduna ' + (left > 0 ? 'toate cele ' + rows.length + ' randuri, nu doar pe cele aratate, si ' : '') + 'doar cheltuielile, fara rambursari.') : null]);
       }
-      filter.addEventListener('change', function () { g.filter = filter.value; draw(); });
+      filter.addEventListener('change', function () { g.filter = filter.value; g.shown = 0; draw(); });
       sort.addEventListener('change', function () { g.sort = sort.value; draw(); });
-      search.addEventListener('input', function () { g.search = search.value; draw(); });
+      search.addEventListener('input', function () { g.search = search.value; g.shown = 0; draw(); });
       draw();
       return el('section', { class: 'card', id: 'lista' },
         el('h2', null, 'Cheltuieli'),

@@ -55,6 +55,34 @@
           A('2026-12-09T08:00:00Z', U1, 'wallet_invites', 'insert', null, { id: 'i9', wallet_id: W, email: 'mara@exemplu.ro', display_name: 'Mara' })])
       };
       // ?grup: un grup de prieteni (js/grup.js) in locul portofelului personal
+      // ?multe: inca 25 de cheltuieli din noiembrie, ca lista „Ultimele miscari” sa aiba ce ascunde (&maimulte: apasa „Mai multe”)
+      if (/[?&]multe/.test(location.search)) {
+        for (var extra = 1; extra <= 25; extra++) {
+          data.transactions.push({ id: 'm' + extra, kind: 'expense', to_account_id: null, to_amount: null, date: '2026-11-' + ('0' + (29 - extra)).slice(-2), amount: 20 + extra, tip: 0,
+            merchant: 'magazin ' + extra, note: null, account_id: 'a1', category_id: 'c1', transaction_tags: [] });
+        }
+        // &toate: ecranul „Toate miscarile”; &inapoi: luna anterioara; &caut=text: scrie in cautare; &modific: corecteaza primul rand
+        if (/[?&]toate/.test(location.search)) setTimeout(function () {
+          var q = new URLSearchParams(location.search);
+          document.getElementById('btn-toate').click();
+          setTimeout(function () {
+            if (q.has('inapoi')) document.querySelector('#toate button[aria-label="Luna anterioara"]').click();
+            setTimeout(function () {
+              if (q.get('caut')) { var s = document.getElementById('toate-cauta'); s.value = q.get('caut'); s.dispatchEvent(new Event('input')); }
+              if (q.has('modific')) document.querySelector('#toate button[aria-label^="Corecteaza"]').click();
+              if (q.has('ingust')) document.documentElement.style.width = '375px';
+              document.body.setAttribute('data-toate', document.querySelectorAll('section.card').length + ' carduri | ' + document.querySelectorAll('#toate tbody tr').length + ' randuri | ' +
+                document.getElementById('toate-suma').textContent + ' | ' + (document.querySelector('#cheltuiala h2') || {}).textContent);
+            }, 200);
+          }, 200);
+        }, 600);
+        else setTimeout(function () {
+          if (/[?&]maimulte/.test(location.search)) document.querySelector('#mai-multe button').click();
+          var sec = document.getElementById('mai-multe').closest('section');
+          document.querySelectorAll('section.card').forEach(function (c) { if (c !== sec && c.id !== 'portofele') c.hidden = true; });
+          document.body.setAttribute('data-miscari', sec.querySelectorAll('tbody tr').length + ' randuri | ' + document.getElementById('mai-multe').textContent);
+        }, 600);
+      }
       if (/[?&]grup/.test(location.search)) {
         var G = 'g-1', P = ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7'];
         var sh = function (pairs) { return pairs.map(function (x) { return { person_id: x[0], amount: x[1], fixed: !!x[2] }; }); };
@@ -84,6 +112,13 @@
             { id: 'e5', kind: 'transfer', date: '2026-12-14', title: 'Rambursare', amount: 150, paid_by: 'p7', note: null, created_by: U1, created_at: '2026-12-14T08:00:00Z', updated_by: null,
               group_shares: sh([['p1', 150]]) }]
         };
+        // ?grup&multe: inca 20 de cheltuieli mici, ca lista sa aiba ce ascunde
+        if (/[?&]multe/.test(location.search)) {
+          for (var more = 1; more <= 20; more++) {
+            data.group_entries.push({ id: 'n' + more, kind: 'expense', date: '2026-12-' + ('0' + (1 + more % 9)).slice(-2), title: 'Cumparaturi ' + more, amount: 70, paid_by: P[more % 7], note: null,
+              created_by: U1, created_at: '2026-12-10T10:' + ('0' + more).slice(-2) + ':00Z', updated_by: null, group_shares: sh(P.map(function (p) { return [p, 10]; })) });
+          }
+        }
         data.group_shares = [];
         data.group_entries.forEach(function (e) { e.group_shares.forEach(function (s, i) { data.group_shares.push({ id: e.id + '-' + i, entry_id: e.id, person_id: s.person_id, amount: s.amount, fixed: s.fixed }); }); });
         // jurnalul grupului: creare, participanti, invitatie, cheltuieli cu parti, o corectura, poze, o stergere, o rambursare
@@ -177,7 +212,10 @@
       function query(table) {
         var rows = data[table] || [];
         var q = { then: function (ok) { return Promise.resolve({ data: rows, error: null }).then(ok); } };
-        ['select', 'eq', 'gte', 'is', 'in', 'not', 'order', 'limit', 'range', 'insert', 'update', 'delete', 'single'].forEach(function (m) { q[m] = function () { return q; }; });
+        ['select', 'eq', 'is', 'in', 'not', 'order', 'limit', 'range', 'insert', 'update', 'delete', 'single'].forEach(function (m) { q[m] = function () { return q; }; });
+        // intervalul de date se respecta, ca ecranul „Toate miscarile” sa arate doar luna aleasa
+        q.gte = function (c, v) { if (c === 'date') rows = rows.filter(function (r) { return r.date >= v; }); return q; };
+        q.lt = function (c, v) { if (c === 'date') rows = rows.filter(function (r) { return r.date < v; }); return q; };
         // „Istoric”: doar randurile miscarii si ale copiilor ei (filtrul or= din jurnal.js)
         q.or = function (s) {
           var id = /row_id\.eq\.([^,]+)/.exec(s)[1];
