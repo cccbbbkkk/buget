@@ -324,3 +324,4 @@ ol.log .muted { font-size: 13px; }
 /* „Mai multe” sub listele scurtate (portofel personal, grup) */
 #mai-multe { margin-top: 8px; }
 #toate-luna { margin-bottom: 10px; }
+#toate-unde { display: block; margin: 8px 0; }

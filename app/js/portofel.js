@@ -491,7 +491,7 @@
   var TX_COLS = 'id, kind, date, amount, tip, merchant, note, account_id, to_account_id, to_amount, category_id, created_at, transaction_tags (tag_id)';
   var MONTHS = ['ianuarie', 'februarie', 'martie', 'aprilie', 'mai', 'iunie', 'iulie', 'august', 'septembrie', 'octombrie', 'noiembrie', 'decembrie'];
   // miscarile cunoscute paginii: cele mai noi 50 si, cand e deschis ecranul „Toate miscarile”, luna aleasa acolo
-  function txPool() { return state.all ? state.all.rows.concat(state.transactions) : state.transactions; }
+  function txPool() { return state.all ? state.all.rows.concat(state.all.found || [], state.transactions) : state.transactions; }
   function txNames() {
     var names = {}, tagNames = {}, currency = {};
     state.categories.forEach(function (c) { names[c.id] = c.name; });
@@ -527,7 +527,7 @@
     var sign = isIncome ? '+' : isTransfer ? '' : '−';
     var label = kindName(t.kind) + ' de ' + nf2.format(Number(t.amount));
     return el('tr', null,
-      el('td', null, t.date.slice(8) + '.' + t.date.slice(5, 7)),
+      el('td', null, t.date.slice(8) + '.' + t.date.slice(5, 7) + (L.year ? '.' + t.date.slice(0, 4) : '')),
       el('td', null, what, isIncome ? el('div', { class: 'muted' }, 'venit') : null,
         t.merchant ? el('div', { class: 'muted' }, t.merchant) : null, t.note ? el('div', { class: 'muted' }, t.note) : null,
         tags.length ? el('div', { class: 'chips' }, tags.map(function (n) { return el('span', { class: 'chip' }, n); })) : null),
@@ -591,9 +591,35 @@
     if (state.all !== a || a.month !== month) return; // intre timp s-a ales alta luna sau s-a inchis ecranul
     a.rows = res[0].data;
     if (res[1] && !res[1].error) a.first = res[1].data.length ? res[1].data[0].date : today();
+    if (a.everywhere) await loadFound();
+  }
+  // Cautarea peste toate lunile se face in baza: fiecare cuvant trebuie sa apara in comerciant sau in nota, ori sa fie
+  // parte din numele categoriei sau al contului (acestea se potrivesc aici, dupa nume, si se trimit ca id-uri).
+  // Etichetele nu intra in aceasta cautare. Se aduc cele mai noi FOUND_MAX potriviri.
+  var FOUND_MAX = 200;
+  async function loadFound() {
+    var a = state.all, q = a.q;
+    var words = q.toLowerCase().split(/\s+/).filter(Boolean);
+    if (!a.everywhere || q.replace(/\s/g, '').length < 2) { a.found = null; return; }
+    var req = db.from('transactions').select(TX_COLS).eq('wallet_id', state.wallet.id).is('deleted_at', null);
+    words.forEach(function (w) {
+      var ids = function (list) { return list.filter(function (x) { return plain(x.name).indexOf(plain(w)) >= 0; }).map(function (x) { return x.id; }); };
+      // % si _ scrise de utilizator sunt litere, nu semne de cautare; apoi ghilimelele cerute de filtrul or=
+      var pattern = '"%' + w.replace(/[\\%_]/g, '\\$&').replace(/[\\"]/g, '\\$&') + '%"';
+      var parts = ['merchant.ilike.' + pattern, 'note.ilike.' + pattern];
+      var cats = ids(state.categories), accounts = ids(state.accounts);
+      if (cats.length) parts.push('category_id.in.(' + cats.join(',') + ')');
+      if (accounts.length) parts.push('account_id.in.(' + accounts.join(',') + ')', 'to_account_id.in.(' + accounts.join(',') + ')');
+      if ('transfer'.indexOf(plain(w)) === 0) parts.push('kind.eq.transfer');
+      req = req.or(parts.join(','));
+    });
+    var res = await req.order('date', { ascending: false }).order('created_at', { ascending: false }).limit(FOUND_MAX);
+    if (res.error) throw res.error;
+    if (state.all !== a || a.q !== q || !a.everywhere) return; // intre timp s-a scris altceva
+    a.found = res.data;
   }
   async function openAll() {
-    state.all = { month: today().slice(0, 7), q: '', rows: [], first: null, history: false };
+    state.all = { month: today().slice(0, 7), q: '', rows: [], first: null, history: false, everywhere: false, found: null };
     state.editingTx = null; state.draftTags = {};
     await goMonth(state.all.month);
     window.scrollTo(0, 0);
@@ -624,32 +650,54 @@
     // lista se reface pe loc la fiecare litera tastata, fara sa se redeseneze campul de cautare
     var body = el('div', { id: 'toate-lista' });
     function fill() {
-      var list = a.rows.filter(function (t) {
+      var global = a.everywhere && !!a.found; // rezultatele din toate lunile, deja filtrate de baza
+      var list = global ? a.found : a.rows.filter(function (t) {
         return matches([L.names[t.category_id], t.kind === 'transfer' ? 'transfer' : '', t.merchant, t.note, L.names[t.account_id], L.names[t.to_account_id]].concat(txTags(t, L)), a.q);
       });
       var sums = txSums(list), filtered = list.length !== a.rows.length;
+      var head = global
+        ? (list.length === 1 ? '1 miscare gasita' : list.length + ' miscari gasite') + ' in toate lunile' + (list.length >= FOUND_MAX ? ' (cele mai noi ' + FOUND_MAX + '; scrie mai mult ca sa restrangi)' : '')
+        : filtered ? list.length + ' din ' + a.rows.length + ' miscari se potrivesc cautarii' : title + ': ' + a.rows.length + (a.rows.length === 1 ? ' miscare' : ' miscari');
+      L.year = global;
       body.textContent = '';
       add(body, [
-        el('p', { class: 'muted', id: 'toate-suma' }, (filtered ? list.length + ' din ' + a.rows.length + ' miscari se potrivesc cautarii' : title + ': ' + a.rows.length + (a.rows.length === 1 ? ' miscare' : ' miscari')) +
-          (list.length ? '; cheltuit ' + nf2.format(sums.spent) + ' (cu bacsis), incasat ' + nf2.format(sums.earned) + '.' : '.')),
+        a.everywhere && !a.found ? el('p', { class: 'muted' }, 'Scrie cel putin doua litere ca sa cauti in toate lunile; pana atunci vezi ' + title + '.') : null,
+        el('p', { class: 'muted', id: 'toate-suma' }, head + (list.length ? '; cheltuit ' + nf2.format(sums.spent) + ' (cu bacsis), incasat ' + nf2.format(sums.earned) + '.' : '.')),
         list.length ? txTable(list.map(function (t) { return txRow(t, L); }))
-          : el('p', { class: 'muted' }, a.rows.length ? 'Nicio miscare din ' + title + ' nu se potriveste cautarii.' : 'Nicio miscare in ' + title + '.'),
-        a.rows.length >= 2000 ? el('p', { class: 'note' }, 'Luna are peste 2000 de miscari; se arata cele mai noi 2000.') : null]);
+          : el('p', { class: 'muted' }, global ? 'Nicio miscare nu se potriveste cautarii, in nicio luna.'
+            : a.rows.length ? 'Nicio miscare din ' + title + ' nu se potriveste cautarii.' : 'Nicio miscare in ' + title + '.'),
+        !global && a.rows.length >= 2000 ? el('p', { class: 'note' }, 'Luna are peste 2000 de miscari; se arata cele mai noi 2000.') : null]);
     }
-    var search = el('input', { type: 'search', id: 'toate-cauta', placeholder: 'comerciant, nota, categorie, eticheta, cont', autocomplete: 'off', value: a.q || null,
-      oninput: function () { a.q = search.value; fill(); } });
+    // cautarea in baza porneste la o clipa dupa ultima litera, nu la fiecare
+    var timer = null;
+    async function find() {
+      try { await loadFound(); } catch (err) { a.found = null; message(explain(err), true); }
+      if (state.all === a) fill();
+    }
+    var search = el('input', { type: 'search', id: 'toate-cauta', placeholder: 'comerciant, nota, categorie, cont', autocomplete: 'off', value: a.q || null,
+      oninput: function () {
+        a.q = search.value; fill();
+        if (a.everywhere) { clearTimeout(timer); timer = setTimeout(find, 350); }
+      } });
+    var everywhere = el('input', { type: 'checkbox', id: 'toate-peste', checked: a.everywhere, onchange: function () {
+      a.everywhere = everywhere.checked; a.found = null; message('');
+      monthRow.hidden = a.everywhere;
+      if (a.everywhere) find(); else fill();
+    } });
+    var monthRow = el('div', { class: 'row', id: 'toate-luna', hidden: a.everywhere },
+      el('button', { type: 'button', 'aria-label': 'Luna anterioara', onclick: function () { goMonth(shiftMonth(a.month, -1)); } }, '‹ Inapoi'),
+      monthSel, yearSel,
+      el('button', { type: 'button', 'aria-label': 'Luna urmatoare', onclick: function () { goMonth(shiftMonth(a.month, 1)); } }, 'Inainte ›'),
+      a.month !== now ? el('button', { type: 'button', onclick: function () { goMonth(now); } }, 'Luna curenta') : null);
     fill();
 
     return el('section', { class: 'card', id: 'toate' },
       el('p', null, el('button', { type: 'button', onclick: closeAll }, '‹ Inapoi la portofel')),
       el('h2', null, 'Toate miscarile'),
-      el('p', { class: 'muted' }, 'Portofel: ' + state.wallet.name + '. Cate o luna pe rand; cautarea priveste luna aleasa.'),
-      el('div', { class: 'row', id: 'toate-luna' },
-        el('button', { type: 'button', 'aria-label': 'Luna anterioara', onclick: function () { goMonth(shiftMonth(a.month, -1)); } }, '‹ Inapoi'),
-        monthSel, yearSel,
-        el('button', { type: 'button', 'aria-label': 'Luna urmatoare', onclick: function () { goMonth(shiftMonth(a.month, 1)); } }, 'Inainte ›'),
-        a.month !== now ? el('button', { type: 'button', onclick: function () { goMonth(now); } }, 'Luna curenta') : null),
-      el('label', { class: 'field wide' }, el('span', null, 'Cauta in luna'), search),
+      el('p', { class: 'muted' }, 'Portofel: ' + state.wallet.name + '. Cate o luna pe rand; cautarea priveste luna aleasa sau, daca bifezi, toate lunile.'),
+      monthRow,
+      el('label', { class: 'field wide' }, el('span', null, 'Cauta'), search),
+      el('label', { class: 'check', id: 'toate-unde' }, everywhere, ' cauta in toate lunile, nu doar in cea aleasa'),
       body);
   }
   function viewAll() {

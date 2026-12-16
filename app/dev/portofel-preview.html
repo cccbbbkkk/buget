@@ -69,10 +69,14 @@
             if (q.has('inapoi')) document.querySelector('#toate button[aria-label="Luna anterioara"]').click();
             setTimeout(function () {
               if (q.get('caut')) { var s = document.getElementById('toate-cauta'); s.value = q.get('caut'); s.dispatchEvent(new Event('input')); }
-              if (q.has('modific')) document.querySelector('#toate button[aria-label^="Corecteaza"]').click();
-              if (q.has('ingust')) document.documentElement.style.width = '375px';
-              document.body.setAttribute('data-toate', document.querySelectorAll('section.card').length + ' carduri | ' + document.querySelectorAll('#toate tbody tr').length + ' randuri | ' +
-                document.getElementById('toate-suma').textContent + ' | ' + (document.querySelector('#cheltuiala h2') || {}).textContent);
+              // &peste: bifeaza „cauta in toate lunile”
+              if (q.has('peste')) document.getElementById('toate-peste').click();
+              setTimeout(function () {
+                if (q.has('modific')) document.querySelector('#toate button[aria-label^="Corecteaza"]').click();
+                if (q.has('ingust')) document.documentElement.style.width = '375px';
+                document.body.setAttribute('data-toate', document.querySelectorAll('section.card').length + ' carduri | ' + document.querySelectorAll('#toate tbody tr').length + ' randuri | ' +
+                  document.getElementById('toate-suma').textContent + ' | ' + (document.querySelector('#cheltuiala h2') || {}).textContent + ' | ' + (document.querySelector('#toate tbody td') || {}).textContent);
+              }, 200);
             }, 200);
           }, 200);
         }, 600);
@@ -218,6 +222,16 @@
         q.lt = function (c, v) { if (c === 'date') rows = rows.filter(function (r) { return r.date < v; }); return q; };
         // „Istoric”: doar randurile miscarii si ale copiilor ei (filtrul or= din jurnal.js)
         q.or = function (s) {
+          // cautarea peste toate lunile (portofel.js, loadFound): cuvantul in comerciant sau nota, ori categoria / contul din lista
+          var word = /merchant\.ilike\."%(.*?)%"/.exec(s);
+          if (word) {
+            var inList = function (col, r) { var m = new RegExp(col + '\\.in\\.\\(([^)]*)\\)').exec(s); return !!m && m[1].split(',').indexOf(r[col]) >= 0; };
+            rows = rows.filter(function (r) {
+              return (r.merchant || '').toLowerCase().indexOf(word[1]) >= 0 || (r.note || '').toLowerCase().indexOf(word[1]) >= 0 ||
+                inList('category_id', r) || inList('account_id', r) || inList('to_account_id', r) || (/kind\.eq\.transfer/.test(s) && r.kind === 'transfer');
+            });
+            return q;
+          }
           var id = /row_id\.eq\.([^,]+)/.exec(s)[1];
           rows = rows.filter(function (r) { var d = r.new_row || r.old_row || {}; return r.row_id === id || d.entry_id === id || d.transaction_id === id; });
           return q;

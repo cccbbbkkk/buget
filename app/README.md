@@ -73,8 +73,10 @@ cheltuieli, venituri si transferuri intre conturi (cu etichete), corectare si st
 conturi cu sold de pornire si sold curent calculat („ce bani am si unde”).
 Lista „Ultimele miscari” e scurta (8 randuri, „Mai multe” pana la cele mai noi 50), ca sectiunile de sub ea sa ramana
 aproape. Restul se vad in ecranul separat „Toate miscarile”: doar lista, cate o luna pe rand (se cere bazei numai luna
-aleasa), cu cautare in luna si aceleasi „Modifica / Istoric / Sterge”. Previzualizare: `dev/portofel-preview.html?multe`
-(`&maimulte`, `&toate`, `&toate&inapoi`, `&toate&caut=text`, `&toate&modific`).
+aleasa), cu cautare in luna si aceleasi „Modifica / Istoric / Sterge”. Cu bifa „cauta in toate lunile” cautarea se face
+in baza (comerciant, nota, numele categoriei sau al contului; fara etichete; cele mai noi 200 de potriviri).
+Previzualizare: `dev/portofel-preview.html?multe` (`&maimulte`, `&toate`, `&toate&inapoi`, `&toate&caut=text`,
+`&toate&caut=text&peste`, `&toate&modific`).
 Schema si regulile de acces: `supabase/migrations/`. Conectarea: `js/config.js`; biblioteca: `vendor/supabase.js`
 (@supabase/supabase-js 2.120.0, copiata local).
 

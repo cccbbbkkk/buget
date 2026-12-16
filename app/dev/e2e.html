@@ -111,6 +111,34 @@
         var read = must(await db.from('transactions').select('id, amount, tip, transaction_tags (tag_id)').eq('id', id1).single(), 'citire');
         check('cheltuiala se citeste cu eticheta ei', read.transaction_tags.length === 1 && read.transaction_tags[0].tag_id === tag.id);
 
+        // 6b. ecranul „Toate miscarile”: luna aleasa si cautarea peste toate lunile (aceleasi filtre ca in portofel.js, loadAll / loadFound).
+        //     Miscarea e mai veche decat soldul de pornire, deci nu schimba soldurile verificate mai jos.
+        var idS = crypto.randomUUID(), odd = 'zzq50%_e2e' + stamp, sDate = day(-45);
+        must(await db.from('transactions').insert({ id: idS, wallet_id: wallet, kind: 'expense', date: sDate, account_id: acc.id,
+          category_id: cats[0].id, amount: 1, tip: 0, merchant: 'La ' + odd, note: 'nota,cu (virgula) "ghilimele"' }), 'miscare de cautat');
+        made.tx.push(idS);
+        var nextMonth = function (m) { var n = Number(m.slice(0, 4)) * 12 + Number(m.slice(5, 7)); return Math.floor(n / 12) + '-' + ('0' + (n % 12 + 1)).slice(-2); };
+        var inMonth = must(await db.from('transactions').select('id, date').eq('wallet_id', wallet).is('deleted_at', null)
+          .gte('date', sDate.slice(0, 7) + '-01').lt('date', nextMonth(sDate.slice(0, 7)) + '-01').order('date', { ascending: false }).limit(2000), 'luna aleasa');
+        check('toate miscarile: luna aleasa aduce miscarea si doar zile din acea luna',
+          inMonth.some(function (t) { return t.id === idS; }) && inMonth.every(function (t) { return t.date.slice(0, 7) === sDate.slice(0, 7); }), inMonth.length + ' in ' + sDate.slice(0, 7));
+        var pat = function (w) { return '"%' + w.replace(/[\\%_]/g, '\\$&').replace(/[\\"]/g, '\\$&') + '%"'; };
+        var textOr = function (w) { return 'merchant.ilike.' + pat(w) + ',note.ilike.' + pat(w); };
+        var found = async function (ors) {
+          var req = db.from('transactions').select('id').eq('wallet_id', wallet).is('deleted_at', null);
+          ors.forEach(function (o) { req = req.or(o); });
+          return must(await req.order('date', { ascending: false }).order('created_at', { ascending: false }).limit(200), 'cautare').map(function (t) { return t.id; });
+        };
+        var f1 = await found([textOr(odd)]), f2 = await found([textOr('zzq50xye2e' + stamp)]);
+        check('cautare in toate lunile: gaseste dupa comerciant, fara sa conteze majusculele', f1.length === 1 && f1[0] === idS, f1.length);
+        check('cautare: % si _ scrise sunt litere, nu semne de cautare', f2.length === 0, f2.length);
+        var f3 = await found([textOr(odd), textOr('nota,cu'), textOr('(virgula)'), textOr('"ghilimele"')]);
+        check('cautare: mai multe cuvinte (si cu virgula, paranteze, ghilimele) trebuie sa se potriveasca toate', f3.length === 1 && f3[0] === idS, f3.length);
+        var f4 = await found([textOr(odd), textOr('nu-exista-' + stamp)]);
+        check('cautare: un cuvant care nu apare nicaieri scoate miscarea', f4.length === 0, f4.length);
+        var f5 = await found([textOr(odd), textOr('nu-exista-' + stamp) + ',category_id.in.(' + cats[0].id + '),account_id.in.(' + acc.id + '),to_account_id.in.(' + acc.id + '),kind.eq.transfer']);
+        check('cautare: un cuvant se poate potrivi si prin categorie sau cont', f5.length === 1 && f5[0] === idS, f5.length);
+
         // 7. cheltuiala mai veche decat soldul de pornire nu schimba soldul
         var id2 = crypto.randomUUID();
         must(await db.from('transactions').insert({ id: id2, wallet_id: wallet, kind: 'expense', date: day(-40), account_id: acc.id,
