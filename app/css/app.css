@@ -299,6 +299,10 @@ ol.log .muted { font-size: 13px; }
 .day-panel h3 { margin: 0 0 4px; font-size: 16px; }
 .day-panel p { margin: 2px 0 8px; }
 .day-panel .tabs { margin: 8px 0 10px; }
+/* camp cu − si + (ora sau durata) */
+.stepper { display: grid; grid-template-columns: 42px minmax(0, 1fr) 42px; gap: 4px; }
+.stepper button { min-height: 42px; padding: 0; font-size: 20px; line-height: 1; }
+.field .stepper input { text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; }
 @media (max-width: 720px) {
   .cal-card:not(.full) .m-part { display: none; }
   .cal-card:not(.full) div.w-part { display: block; }
@@ -313,6 +317,6 @@ ol.log .muted { font-size: 13px; }
   .cal-day .hd b { font-size: 11px; font-weight: 400; color: var(--text-2); }
   .cal-day .t { font-size: 13px; }
   .cal-day .x, .cal-day .short { font-size: 10px; }
-  .cal-day .short { display: block; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; }
+  .cal-day .short { display: block; font-variant-numeric: tabular-nums; line-height: 1.2; overflow: hidden; }
   .cal-day .short.neg { font-size: 15px; font-weight: 600; }
 }

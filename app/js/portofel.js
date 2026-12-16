@@ -237,7 +237,7 @@
     var currency = el('select', null, options(CURRENCIES.map(function (c) { return [c, c]; }), 'RON'));
     var norm = el('input', { type: 'text', required: true, autocomplete: 'off', value: '4:00', placeholder: 'ex. 4:00' });
     var rate = el('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', placeholder: 'optional' });
-    var start = el('input', { type: 'time', value: '10:00' });
+    var start = B.pontaj.clockInput(el, '10:00');
     return el('form', { class: 'form boxed', onsubmit: async function (ev) {
       ev.preventDefault();
       if (state.busy) return;
@@ -245,18 +245,20 @@
       if (minutes === null || minutes < 1) return message('Norma pe zi nu este valida. Exemple: 4:00, 8:00, 6:30.', true);
       var r = rate.value.trim() ? parseAmount(rate.value) : null;
       if (rate.value.trim() && (r === null || r < 0)) return message('Tariful pe ora nu este valid. Exemplu: 50,00', true);
+      var startMin = B.pontaj.parseClock(start.value);
+      if (start.value.trim() && startMin === null) return message('Ora de inceput nu este valida. Exemple: 10:00, 9:30.', true);
       state.busy = true; message('');
       try {
         var res = await db.rpc('create_time_wallet', { p_name: name.value, p_display_name: me.value, p_currency: currency.value,
-          p_day_minutes: minutes, p_hourly_rate: r, p_start_time: start.value || null });
+          p_day_minutes: minutes, p_hourly_rate: r, p_start_time: startMin === null ? null : B.pontaj.minToTime(startMin) });
         if (res.error) throw res.error;
         try { window.localStorage.setItem(WALLET_KEY, res.data); } catch (e) { /* fara stocare locala */ }
         state.newTime = false;
         await load(res.data);
         message('Portofelul de timp „' + name.value.trim() + '” a fost creat. Norma si tariful se schimba din cardul „Configurare”.');
       } catch (err) { message(explain(err), true); } finally { state.busy = false; }
-    } }, field('Numele portofelului', name), field('Numele tau', me), field('Norma pe zi (ore:minute)', norm),
-      field('Tarif pe ora (optional)', rate), field('Moneda tarifului', currency), field('Ziua incepe de obicei la', start),
+    } }, field('Numele portofelului', name), field('Numele tau', me), B.pontaj.stepper(el, 'Norma pe zi (ore:minute)', norm, false),
+      field('Tarif pe ora (optional)', rate), field('Moneda tarifului', currency), B.pontaj.stepper(el, 'Ziua incepe de obicei la', start, true),
       el('button', { type: 'submit', class: 'primary' }, 'Creeaza pontajul'));
   }
 

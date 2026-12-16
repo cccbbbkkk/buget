@@ -33,6 +33,13 @@
   }
   function minToTime(min) { var v = ((min % 1440) + 1440) % 1440; return pad(Math.floor(v / 60)) + ':' + pad(v % 60); }
   function hhmm(t) { var v = timeToMin(t); return v === null ? '' : minToTime(v); }
+  // Ora scrisa de mana: „10”, „10:20”, „9.30”, „1020”, „930” -> minute de la miezul noptii; altceva -> null
+  function parseClock(text) {
+    var m = /^(\d{1,2})(?:[:.,h ]?([0-5]\d))?$/.exec(String(text === null || text === undefined ? '' : text).trim().toLowerCase());
+    return m && Number(m[1]) < 24 ? Number(m[1]) * 60 + Number(m[2] || 0) : null;
+  }
+  // Valoarea urmatoare la o apasare pe − sau +: se opreste pe multipli ai pasului (10:20, pas 30: + da 10:30, − da 10:00).
+  function stepValue(v, step, dir) { return dir > 0 ? Math.floor(v / step) * step + step : Math.ceil(v / step) * step - step; }
 
   // ---------------------------------------------------------------- sarbatori legale (Romania)
   // Pastele ortodox (algoritmul lui Meeus pentru calendarul iulian, plus 13 zile: valabil 1900-2099).
@@ -167,6 +174,26 @@
     return out;
   }
 
+  // ---------------------------------------------------------------- campul cu − si +
+  // Ora din zi (din 30 in 30 de minute) sau durata (din 15 in 15); mijlocul se scrie si de mana. `el` = constructorul
+  // de noduri din portofel.js. Eticheta nu e <label>: o atingere pe ea ar apasa primul buton.
+  function makeClockInput(el, value) { return el('input', { type: 'text', inputmode: 'numeric', autocomplete: 'off', placeholder: 'ex. 10:00', value: value || null }); }
+  function makeStepper(el, label, input, clock, changed) {
+    var step = clock ? 30 : 15;
+    var move = function (dir) {
+      var v = clock ? parseClock(input.value) : parseDuration(input.value), n;
+      if (v === null) n = clock ? 540 : step; // camp gol sau nedescifrat: se porneste de la 9:00, respectiv de la un pas
+      else n = clock ? ((stepValue(v, step, dir) % 1440) + 1440) % 1440 : Math.min(1440, Math.max(step, stepValue(v, step, dir)));
+      input.value = clock ? minToTime(n) : formatDuration(n);
+      if (changed) changed();
+    };
+    input.setAttribute('aria-label', label);
+    if (clock) input.addEventListener('change', function () { var v = parseClock(input.value); if (v !== null) input.value = minToTime(v); });
+    return el('div', { class: 'field' }, el('span', null, label), el('div', { class: 'stepper' },
+      el('button', { type: 'button', 'aria-label': label + ': mai putin', onclick: function () { move(-1); } }, '−'), input,
+      el('button', { type: 'button', 'aria-label': label + ': mai mult', onclick: function () { move(1); } }, '+')));
+  }
+
   var OFF_REASONS = [['leave', 'Concediu'], ['sick', 'Medical'], ['other', 'Alt motiv']];
   function reasonName(v) { var r = OFF_REASONS.filter(function (x) { return x[0] === v; })[0]; return r ? r[1].toLowerCase() : v || '-'; }
 
@@ -247,6 +274,11 @@
       'Pontat: ' + dayLabel(e.date) + ', ' + formatDuration(e.minutes) + ' (' + interval(e) + ').', function () { p.form = null; });
     }
 
+    // Un camp cu − si + (ora din zi, din 30 in 30 de minute, sau durata, din 15 in 15); mijlocul se scrie si de mana.
+    // (definit mai sus, langa calcule, ca sa-l foloseasca si formularul „+ Pontaj nou” din portofel.js)
+    function clockInput(value) { return makeClockInput(el, value); }
+    function stepper(label, input, clock, changed) { return makeStepper(el, label, input, clock, changed); }
+
     function formBlock() {
       var f = p.form, t = ctx.today(), e = entryOn(f.date), s = settingsFor(p.settings, f.date), info = dayInfo(f.date);
       var canPlan = f.date >= t; // programul se scrie doar pentru azi sau o zi viitoare; o zi trecuta se ponteaza
@@ -260,10 +292,11 @@
       var date = el('input', { type: 'date', required: true, value: f.date, onchange: function (ev) {
         if (/^\d{4}-\d{2}-\d{2}$/.test(ev.target.value)) { p.sel = ev.target.value; p.form = { date: ev.target.value, kind: null }; showDate(ev.target.value); message(''); render(); toPanel(); }
       } });
-      var time = el('input', { type: 'text', inputmode: 'text', required: !isOff && !isPlan, autocomplete: 'off', placeholder: 'ex. 4:00 sau 3:20',
+      var time = el('input', { type: 'text', inputmode: 'text', required: !isOff, autocomplete: 'off', placeholder: 'ex. 4:00 sau 3:20',
         value: src ? formatDuration(src.minutes) : formatDuration(s.day_minutes) });
-      var from = el('input', { type: 'time', required: isPlan, value: src ? hhmm(src.start_time) : startMin === null ? null : minToTime(startMin) });
-      var to = el('input', { type: 'time', required: isPlan, value: src ? hhmm(src.end_time) : startMin === null ? null : minToTime(startMin + s.day_minutes) });
+      var from = clockInput(src ? hhmm(src.start_time) : startMin === null ? null : minToTime(startMin));
+      var to = clockInput(src ? hhmm(src.end_time) : startMin === null ? null : minToTime(startMin + s.day_minutes));
+      from.required = to.required = isPlan;
       var reason = el('select', null, OFF_REASONS.map(function (r) { return el('option', { value: r[0], selected: e && e.off_reason === r[0] }, r[1]); }));
       var note = el('input', { type: 'text', maxlength: 300, placeholder: 'nota (optional)', value: e ? e.note : null });
       var status = el('p', { class: 'muted field wide', role: 'status' });
@@ -273,7 +306,7 @@
       function recompute() {
         if (isOff) { status.textContent = 'O zi libera nu are ore: nu apare la zile nepontate si nu schimba soldul de suplimentar.'; return; }
         if (isPlan) {
-          var a = timeToMin(from.value), b = timeToMin(to.value), ok = a !== null && b !== null && a !== b;
+          var a = parseClock(from.value), b = parseClock(to.value), ok = a !== null && b !== null && a !== b;
           status.className = 'field wide ' + (ok ? 'muted' : 'error');
           status.textContent = ok ? 'Programat ' + formatDuration(span(a, b)) + '. Programul nu intra in timpul lucrat: cand vine ziua, il confirmi cu „Ponteaza”.'
             : 'Scrie intervalul: de la ce ora pana la ce ora.';
@@ -287,32 +320,43 @@
             : 'Timp ' + formatDuration(m) + ', norma zilei ' + formatDuration(norm) +
               (m > norm ? ': suplimentar ' + signed(m - norm) + '.' : m < norm ? ': lipsa ' + formatDuration(norm - m) + '.' : ': exact norma.'));
       }
-      // intervalul este informativ; cand se schimba, timpul se recalculeaza (si ramane editabil de mana)
-      function fromInterval() {
-        var a = timeToMin(from.value), b = timeToMin(to.value);
+      // Cele trei campuri se tin la zi: „De la” muta tot intervalul (timpul ramane), „Pana la” schimba timpul, iar − / +
+      // de la „Timp” muta sfarsitul. La o zi lucrata, timpul scris de mana nu atinge intervalul (o pauza: 10:00 – 15:00
+      // cu 4:30 lucrate); la o zi programata timpul este chiar durata intervalului, deci muta sfarsitul.
+      function tidy(input) { var v = parseClock(input.value); if (v !== null) input.value = minToTime(v); return v; }
+      function endFromTime() {
+        var a = parseClock(from.value), d = parseDuration(time.value);
+        if (a !== null && d) to.value = minToTime(a + d);
+        recompute();
+      }
+      function onFrom() { tidy(from); endFromTime(); }
+      function onTo() {
+        var a = parseClock(from.value), b = tidy(to);
         if (a !== null && b !== null && a !== b) time.value = formatDuration(span(a, b));
         recompute();
       }
-      from.addEventListener('change', fromInterval);
-      to.addEventListener('change', fromInterval);
+      from.addEventListener('change', onFrom);
+      to.addEventListener('change', onTo);
       time.addEventListener('input', recompute);
+      if (isPlan) time.addEventListener('change', endFromTime);
 
       var form = el('form', { class: 'form', onsubmit: async function (ev) {
         ev.preventDefault();
-        var a = timeToMin(from.value), b = timeToMin(to.value);
+        var a = parseClock(from.value), b = parseClock(to.value);
+        if (!isOff && ((from.value.trim() && a === null) || (to.value.trim() && b === null))) return message('Ora nu este valida. Exemple: 10:00, 9:30, 14.', true);
         if (isPlan && (a === null || b === null || a === b)) return message('Programul are nevoie de interval: de la ce ora pana la ce ora.', true);
         var m = isOff ? 0 : isPlan ? span(a, b) : parseDuration(time.value);
         if (!isOff && !isPlan && (m === null || m < 1)) return message('Timpul lucrat nu este valid. Exemple: 4:00, 3:20, 0:45.', true);
         var what = isOff ? 'zi libera (' + reasonName(reason.value) + ')' : isPlan ? minToTime(a) + ' – ' + minToTime(b) : formatDuration(m);
         await rpc('save_time_day', {
           p_wallet: state.wallet.id, p_id: e ? e.id : ctx.uuid(), p_date: f.date, p_kind: kind, p_minutes: m,
-          p_start: isOff ? null : from.value || null, p_end: isOff ? null : to.value || null,
+          p_start: isOff || a === null ? null : minToTime(a), p_end: isOff || b === null ? null : minToTime(b),
           p_off_reason: isOff ? reason.value : null, p_note: note.value.trim() || null
         }, (isPlan ? 'Programat: ' : e && !wasPlan ? 'Corectat: ' : 'Pontat: ') + dayLabel(f.date) + ', ' + what + '.', function () { p.form = null; });
       } },
         field('Ziua', date),
-        isOff ? field('Motivul', reason) : isPlan ? null : field('Timp lucrat (ore:minute)', time),
-        isOff ? null : field('De la', from), isOff ? null : field('Pana la', to),
+        isOff ? field('Motivul', reason) : [stepper('De la', from, true, onFrom), stepper('Pana la', to, true, onTo),
+          stepper(isPlan ? 'Timp (ore:minute)' : 'Timp lucrat (ore:minute)', time, false, endFromTime)],
         el('label', { class: 'field wide' }, el('span', null, 'Nota'), note),
         status,
         save,
@@ -420,7 +464,7 @@
       } else if (e && e.kind === 'off') {
         body.push(el('span', { class: 'm long' }, 'liber · ' + reasonName(e.off_reason)), el('span', { class: 'short' }, 'liber'));
       } else if (plan) {
-        body.push(el('span', { class: 'm long' }, interval(e)), el('span', { class: 'short' }, hourShort(e.start_time) + '–' + hourShort(e.end_time)));
+        body.push(el('span', { class: 'm long' }, interval(e)), el('span', { class: 'short' }, hourShort(e.start_time) + '–', el('wbr'), hourShort(e.end_time)));
       }
       if (e && e.note) body.push(el('span', { class: 'm' }, e.note));
       return el('button', { type: 'button', class: dayClass('cal-day', r, t, ym), 'aria-pressed': d === p.sel ? 'true' : 'false', 'aria-label': cellLabel(r),
@@ -620,7 +664,8 @@
         var rateInput = el('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', placeholder: 'optional',
           value: base.hourly_rate === null || base.hourly_rate === undefined ? null : Number(base.hourly_rate).toFixed(2).replace('.', ',') });
         var percent = el('input', { type: 'text', inputmode: 'decimal', required: true, autocomplete: 'off', value: String(Number(base.overtime_percent || 100)).replace('.', ',') });
-        var start = el('input', { type: 'time', value: hhmm(base.start_time) || null });
+        var start = clockInput(hhmm(base.start_time));
+        start.addEventListener('change', function () { var v = parseClock(start.value); if (v !== null) start.value = minToTime(v); });
         formNode = el('form', { class: 'form boxed', onsubmit: function (ev) {
           ev.preventDefault();
           var m = parseDuration(normInput.value);
@@ -629,12 +674,14 @@
           if (rateInput.value.trim() && (r === null || r < 0)) return message('Tariful pe ora nu este valid. Exemplu: 50,00', true);
           var pc = ctx.parseAmount(percent.value);
           if (pc === null || pc < 100 || pc > 1000) return message('Sporul trebuie sa fie intre 100 si 1000 (100 = acelasi tarif).', true);
+          var st = parseClock(start.value);
+          if (start.value.trim() && st === null) return message('Ora de inceput nu este valida. Exemple: 10:00, 9:30.', true);
           rpc('save_time_settings', { p_wallet: state.wallet.id, p_id: editing ? editing.id : null, p_valid_from: from.value, p_day_minutes: m,
-            p_hourly_rate: r, p_overtime_percent: pc, p_start_time: start.value || null },
+            p_hourly_rate: r, p_overtime_percent: pc, p_start_time: st === null ? null : minToTime(st) },
           (editing ? 'Configurarea de la ' : 'Configurare noua de la ') + dayText(from.value) + ': norma ' + formatDuration(m) + '.', function () { p.editingSetting = null; });
         } },
-          field('Valabila de la', from), field('Norma pe zi (ore:minute)', normInput), field('Tarif pe ora (' + u + ')', rateInput),
-          field('Spor la suplimentare (%)', percent), field('Intervalul incepe la', start),
+          field('Valabila de la', from), stepper('Norma pe zi (ore:minute)', normInput, false), field('Tarif pe ora (' + u + ')', rateInput),
+          field('Spor la suplimentare (%)', percent), stepper('Intervalul incepe la', start, true),
           el('button', { type: 'submit', class: 'primary' }, editing ? 'Salveaza configurarea' : 'Adauga perioada'),
           el('button', { type: 'button', onclick: function () { p.editingSetting = null; message(''); render(); } }, 'Renunta'));
       }
@@ -738,7 +785,7 @@
     return { load: load, view: view, reset: reset };
   }
 
-  B.pontaj = { parseDuration: parseDuration, formatDuration: formatDuration, signed: signed, timeToMin: timeToMin, minToTime: minToTime, hhmm: hhmm,
+  B.pontaj = { parseDuration: parseDuration, formatDuration: formatDuration, signed: signed, timeToMin: timeToMin, minToTime: minToTime, hhmm: hhmm, parseClock: parseClock, stepValue: stepValue, clockInput: makeClockInput, stepper: makeStepper,
     easter: easter, holidays: holidays, dayInfo: dayInfo, settingsFor: settingsFor, calcDay: calcDay, unmarkedDays: unmarkedDays, monthView: monthView,
     weekStart: weekStart, weekView: weekView, monthWeeks: monthWeeks, monthStats: monthStats, history: history,
     addDays: addDays, reasonName: reasonName, DOW_LONG: DOW_LONG, MONTHS: MONTHS, OFF_REASONS: OFF_REASONS, screen: screen };

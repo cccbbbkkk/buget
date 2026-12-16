@@ -321,10 +321,14 @@
         if (q.has('nou')) { document.querySelectorAll('#portofele button')[1].click(); }
         if (q.has('tastez')) {
           document.querySelectorAll('#azi .row button')[1].click();
-          var form = document.querySelector('#ziua form'), times = form.querySelectorAll('input[type="time"]');
+          var form = document.querySelector('#ziua form'), times = form.querySelectorAll('.stepper input'), plus = form.querySelectorAll('.stepper button:last-child');
           times[0].value = '09:00'; times[0].dispatchEvent(new Event('change'));
           times[1].value = '14:30'; times[1].dispatchEvent(new Event('change'));
-          document.body.setAttribute('data-tastez', form.querySelector('input[type="text"]').value + ' | ' + form.querySelector('[role="status"]').textContent);
+          var typed = times[2].value + ' | ' + form.querySelector('[role="status"]').textContent;
+          // apoi − / +: „De la” muta tot intervalul, „Timp” muta sfarsitul
+          plus[0].click(); var moved = times[0].value + '-' + times[1].value + ' ' + times[2].value;
+          plus[2].click(); moved += ' / ' + times[0].value + '-' + times[1].value + ' ' + times[2].value;
+          document.body.setAttribute('data-tastez', typed + ' || ' + moved);
         }
         if (q.has('ingust')) document.documentElement.style.width = '375px';
         if (q.has('latime')) {

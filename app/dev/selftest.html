@@ -435,6 +435,11 @@
         var parsed = ['3:20', '4', '3,5', '3h20', '200m', '0:45', ' 8:00 ', '25:00', 'abc', '3:75', ''].map(P.parseDuration);
         check('pontaj: durate scrise ca 3:20, 4, 3,5, 3h20, 200m; cele gresite sunt refuzate', j(parsed) === j([200, 240, 210, 200, 200, 45, 480, null, null, null, null]), j(parsed));
         check('pontaj: durate afisate', P.formatDuration(200) === '3:20' && P.formatDuration(45) === '0:45' && P.signed(40) === '+0:40' && P.signed(-40) === '−0:40' && P.signed(0) === '0:00');
+        var clocks = ['10', '10:20', '9.30', '1020', '930', '7h05', ' 23:59 ', '24:00', '10:60', '1260', 'abc', ''].map(P.parseClock);
+        check('pontaj: ora scrisa de mana (10, 10:20, 9.30, 1020, 930); cele gresite sunt refuzate', j(clocks) === j([600, 620, 570, 620, 570, 425, 1439, null, null, null, null, null]), j(clocks));
+        check('pontaj: − si + se opresc pe multipli ai pasului (10:20 cu pas 30: 10:30 si 10:00; 4:00 cu pas 15: 4:15 si 3:45)',
+          P.stepValue(620, 30, 1) === 630 && P.stepValue(620, 30, -1) === 600 && P.stepValue(600, 30, 1) === 630 && P.stepValue(600, 30, -1) === 570 &&
+          P.stepValue(240, 15, 1) === 255 && P.stepValue(240, 15, -1) === 225);
         check('pontaj: ore', P.timeToMin('10:00:00') === 600 && P.minToTime(600 + 240) === '14:00' && P.minToTime(23 * 60 + 120) === '01:00' && P.hhmm(null) === '');
         var easters = [2024, 2025, 2026, 2027].map(P.easter).join();
         check('pontaj: Pastele ortodox pe ani cunoscuti', easters === '2024-05-05,2025-04-20,2026-04-12,2027-05-02', easters);
