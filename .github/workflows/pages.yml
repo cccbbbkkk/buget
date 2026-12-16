@@ -16,12 +16,12 @@ concurrency:
   group: pages
   cancel-in-progress: true
 
+# Doua joburi: build urca pachetul site-ului, deploy il publica. Daca publicarea cade (GitHub nu arata uneori pachetul
+# imediat dupa urcare), „Re-run failed jobs” reia doar deploy, pe acelasi pachet; intr-un singur job, fiecare reluare
+# urca inca un pachet si publicarea cade cu „Multiple artifacts named github-pages”.
 jobs:
-  deploy:
+  build:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/configure-pages@v6
@@ -43,5 +43,13 @@ jobs:
       - uses: actions/upload-pages-artifact@v5
         with:
           path: app
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - id: deployment
         uses: actions/deploy-pages@v5
