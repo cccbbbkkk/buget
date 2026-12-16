@@ -93,9 +93,7 @@
       var d = buildWallet();
       say('');
       setDataset(d, walletTitle(d));
-      // cat a durat intrarea, afisat langa numele portofelului: sesiunea, miscarile din baza, calculul si desenul
-      state.wallet.timing = { session: t1 - t0, read: t2 - t1, draw: performance.now() - t2 };
-      $('source-name').textContent = walletTitle(d);
+      showTiming({ session: t1 - t0, read: t2 - t1, draw: performance.now() - t2 });
     } catch (err) {
       say('');
       showError('Portofelul nu a putut fi citit: ' + (err && err.message ? err.message : err));
@@ -105,12 +103,16 @@
   function buildWallet() { return B.bridge.build(state.wallet.raw, { through: thisMonth(), allCategories: true }); }
   function walletTitle(d) {
     return 'portofelul „' + state.wallet.name + '”: ' + nf0.format(d.meta.transactionCount) + ' miscari' +
-      (d.meta.skippedCurrency ? ' (' + nf0.format(d.meta.skippedCurrency) + ' in alta moneda decat RON nu sunt incluse)' : '') +
-      (state.wallet.timing ? ' · ' + timingText(state.wallet.timing) : '');
+      (d.meta.skippedCurrency ? ' (' + nf0.format(d.meta.skippedCurrency) + ' in alta moneda decat RON nu sunt incluse)' : '');
   }
-  function seconds(ms) { return (ms / 1000).toFixed(1).replace('.', ',') + ' s'; }
-  function timingText(t) {
-    return 'deschis in ' + seconds(t.session + t.read + t.draw) + ' (cont ' + seconds(t.session) + ', miscari ' + seconds(t.read) + ', calcul si desen ' + seconds(t.draw) + ')';
+  // Cat a durat deschiderea portofelului, estompat in subsol langa versiune (footer.js):
+  // sesiunea si alegerea portofelului, citirea miscarilor din baza, calculul si construirea paginii.
+  function showTiming(t) {
+    var seconds = function (ms) { return (ms / 1000).toFixed(1).replace('.', ',') + ' s'; };
+    var footer = document.querySelector('footer.ver');
+    if (!footer) return;
+    var span = $('load-time') || footer.insertBefore(Object.assign(document.createElement('span'), { id: 'load-time', className: 'ver-now' }), footer.children[1] || null);
+    span.textContent = 'deschis in ' + seconds(t.session + t.read + t.draw) + ' (cont ' + seconds(t.session) + ', miscari ' + seconds(t.read) + ', calcul si desen ' + seconds(t.draw) + ')';
   }
   // Dupa o scriere: setul de date se reface din randurile tinute in pagina (fara a reciti baza), pe aceeasi luna.
   function rebuildWallet() {
@@ -248,6 +250,7 @@
     $('file').value = '';
     $('start').hidden = false; $('work').hidden = true; $('source').hidden = true;
     $('view').textContent = '';
+    if ($('load-time')) $('load-time').remove();
     if (clearStore) B.store.clear();
   }
   function readFile(file) {
