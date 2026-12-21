@@ -719,6 +719,50 @@
         check('extras (card): numerarul are plati si incasari si pare numerar; cele cu linii de rezolvat sunt primele',
           !!psCash && psCash.outCents === 20000 && psCash.inCents === 70000 && psCash.role.role === 'cash' &&
           ps.every(function (s, i) { return i === 0 || ps[i - 1].open >= s.open; }), psCash && psCash.role.label);
+        // rezolvarea liniilor (B.extras.plan): legare de miscari existente, altfel ce spune contrapartida
+        var accs = [{ id: 'acc', name: 'Banca', type: 'current', currency: 'RON', iban: st.iban }, { id: 'nea', name: 'Neatribuit (import)', type: 'other', currency: 'RON', iban: null },
+          { id: 'cash', name: 'Numerar', type: 'cash', currency: 'RON', iban: null }, { id: 'cc', name: 'Card de credit', type: 'credit_card', currency: 'RON', iban: null },
+          { id: 'eur', name: 'Cont EUR', type: 'current', currency: 'EUR', iban: null }];
+        var lines2 = dbData.lines.map(function (l, i) { return Object.assign({}, l, { account_id: 'acc', details: pl.lines[i].details }); }).filter(function (l) { return l.status === 'new'; });
+        var byKey = {}, prt = {};
+        dbData.parties.forEach(function (p) { byKey[p.key] = p; prt[p.id] = Object.assign({}, p, { action: null }); });
+        var setP = function (key, patch) { Object.assign(prt[byKey[key].id], patch); };
+        setP('cash', { action: 'transfer', account_id: 'cash' });
+        setP('iban:RO00RZBR0000060000000003', { action: 'expense', category_id: 'c-casa' });       // energia
+        setP('iban:RO00RZBR0000000000000004', { action: 'ignore' });                               // dobanda si capitalul depozitului
+        setP('iban:RO00RZBR0000060000000006', { action: 'transfer', account_id: 'eur' });          // schimbul valutar
+        var tx = function (id, kind, date, amount, account, source, tip) { return { id: id, kind: kind, date: date, amount: amount, tip: tip || 0, account_id: account, to_account_id: null, to_amount: null, category_id: 'c-hrana', merchant: 'm', source: source || 'manual' }; };
+        var txs2 = [tx('t1', 'expense', '2024-04-13', 900, 'nea', 'import'), tx('t2', 'expense', '2024-04-05', 900, 'nea'), tx('t3', 'expense', '2024-04-12', 65.4, 'cash', 'import'),
+          tx('t4', 'income', '2024-04-20', 5000, 'nea'), tx('t5', 'expense', '2024-04-01', 14.97, 'cc'), tx('t6', 'expense', '2024-04-17', 99.5, 'acc'),
+          tx('t7', 'expense', '2024-04-18', 250, 'nea'), tx('t8', 'expense', '2024-03-31', 115.5, 'nea', 'import', 5)];
+        var pln = X.plan({ lines: lines2, parties: prt, accounts: accs, categories: [{ id: 'c-casa', name: 'Casa' }, { id: 'c-hrana', name: 'Hrana' }], txs: txs2, taken: { acc: { t7: true } } });
+        var pick = function (kind, amount) { return lines2.filter(function (l) { return l.kind === kind && Math.round(l.amount * 100) === Math.round(amount * 100); }); };
+        var ferma = pick('card', -900).map(function (l) { return pln[l.id]; });
+        check('extras (rezolvare): doua plati identice se leaga de doua miscari diferite; ziua 13 din foaie se potriveste cu toata luna',
+          ferma.length === 2 && ferma.every(function (x) { return x.action === 'link'; }) && ferma[0].tx.id !== ferma[1].tx.id &&
+          ferma.some(function (x) { return x.tx.id === 't1' && /ziua nu era scrisa/.test(x.text) && x.item.set_account && x.item.set_date; }),
+          ferma.map(function (x) { return x.action + ':' + (x.tx && x.tx.id); }).join(', '));
+        var own = pln[pick('fx_exchange', -99.5)[0].id], energy = pln[pick('direct_debit', -65.4)[0].id], salary = pln[pick('payment_order', 5000)[0].id];
+        check('extras (rezolvare): miscarea deja pe contul extrasului se leaga fara mutare', own.action === 'link' && own.tx.id === 't6' && !own.item.set_account && !own.item.set_date, own.text);
+        check('extras (rezolvare): miscarea de pe numerar nu se leaga; contrapartida spune cheltuiala cu categoria ei',
+          energy.action === 'create' && energy.item.tx.kind === 'expense' && energy.item.tx.category_id === 'c-casa' && /Casa/.test(energy.text), energy.text);
+        var energyLine = pick('direct_debit', -65.4)[0], noSheet = X.plan({ lines: [energyLine], parties: prt, accounts: accs, categories: [], txs: [], taken: {} })[energyLine.id];
+        check('extras (rezolvare): in lunile din foaie, miscarea noua e de verificat (nebifata); fara foaie, nu', energy.careful === true && /exista in foaie/.test(energy.text) &&
+          noSheet.action === 'create' && !noSheet.careful, noSheet.text);
+        check('extras (rezolvare): miscare din alta zi decat 13 si mai departe de 3 zile nu se leaga', salary.action === null && /De lamurit/.test(salary.text), salary.text);
+        var uber = pln[pick('card', -14.97)[0].id], maria = pln[pick('payment_order', -250)[0].id];
+        check('extras (rezolvare): nu se leaga de cardul de credit, nici de o miscare deja legata', uber.action === null && maria.action === null, uber.text + ' / ' + maria.text);
+        var atm = pln[pick('cash_withdrawal', -200)[0].id], dep = pln[pick('cash_deposit', 700)[0].id], intr = pln[pick('deposit_interest', 12.34)[0].id];
+        check('extras (rezolvare): transferurile cu numerarul in ambele sensuri, dobanda ignorata',
+          atm.action === 'create' && atm.item.tx.to_account_id === 'cash' && dep.action === 'create' && dep.item.tx.account_id === 'cash' && intr.action === 'ignore',
+          atm.text + ' / ' + dep.text + ' / ' + intr.text);
+        var mag = Object.assign({}, dbData.lines[1], { account_id: 'acc', status: 'new' }); // plata de 120,50 din 31.03, marcata mai sus ca rezolvata
+        var magP = X.plan({ lines: [mag], parties: prt, accounts: accs, categories: [], txs: txs2, taken: {} })[mag.id];
+        check('extras (rezolvare): cheltuiala cu bacsis se potriveste cu suma platita (suma + bacsis)', Math.round(mag.amount * 100) === -12050 && magP.action === 'link' && magP.tx.id === 't8',
+          magP.text);
+        setP('iban:RO00RZBR0000060000000006', { action: 'transfer', account_id: 'eur' });
+        var fxp = X.plan({ lines: pick('fx_exchange', -99.5), parties: prt, accounts: accs, categories: [], txs: [], taken: {} });
+        check('extras (rezolvare): transferul intre monede nu se face singur', fxp[pick('fx_exchange', -99.5)[0].id].action === null, fxp[pick('fx_exchange', -99.5)[0].id].text);
         check('extras: datele pentru baza trec prin JSON fara pierderi', JSON.stringify(JSON.parse(JSON.stringify(pl))) === JSON.stringify(pl) &&
           new Set(pl.lines.map(function (l) { return l.fingerprint; })).size === pl.lines.length);
 
@@ -730,6 +774,40 @@
       }
 
       // Extrase reale, optional (?extras=cale1,cale2): doar numaratori, nicio suma.
+      var realSt = []; // extrasele reale citite, pentru potrivirea cu foaia (realMatch)
+      // Foaia reala + extrasele reale: cate linii s-ar lega de miscarile importate din foaie (B.extras.plan, ca in card),
+      // daca foaia ar fi importata si extrasul incarcat pe un cont nou. Doar numaratori, pe luni; nicio suma.
+      function realMatch(d) {
+        if (!realSt.length) return;
+        var p = B.importer.plan(d), types = { none: 'other', loans: 'other' };
+        B.importer.accountKeys(p).forEach(function (k) { types[k.key] = k.type; });
+        var accounts = Object.keys(types).map(function (k) { return { id: k, name: k, type: types[k], currency: 'RON', iban: null }; })
+          .concat([{ id: 'extras', name: 'contul extrasului', type: 'current', currency: 'RON', iban: 'RO00X' }]);
+        var txs = p.movements.map(function (mv, i) {
+          return { id: 'm' + i, kind: mv.kind, date: mv.date, amount: mv.amount, tip: mv.tip || 0, account_id: mv.account, to_account_id: mv.toAccount || null,
+            to_amount: null, category_id: null, merchant: null, source: 'import' };
+        });
+        realSt.forEach(function (x) {
+          var pl = B.extras.payload(x.st, B.extras.analyze(x.st), x.name);
+          var lines = pl.lines.map(function (l, i) { return { id: 'l' + i, account_id: 'extras', party_id: null, amount: l.amount, date: l.date, kind: l.kind }; });
+          var res = B.extras.plan({ lines: lines, parties: {}, accounts: accounts, categories: [], txs: txs, taken: {}, days: B.extrasView.DAYS });
+          var with5 = B.extras.plan({ lines: lines, parties: {}, accounts: accounts, categories: [], txs: txs, taken: {}, days: 5 }), n5 = 0;
+          lines.forEach(function (l) { if (with5[l.id].action === 'link') n5++; });
+          var months = {}, linked = 0, day13 = 0, bySide = {}, unk = {};
+          lines.forEach(function (l) {
+            var m = l.date.slice(0, 7), r = res[l.id], mo = months[m] || (months[m] = { lines: 0, link: 0 });
+            mo.lines++;
+            if (r.action !== 'link') { unk[l.kind] = (unk[l.kind] || 0) + 1; return; }
+            mo.link++; linked++;
+            if (/ziua nu era scrisa/.test(r.text)) day13++;
+            var side = r.tx.kind === 'transfer' && Number(l.amount) > 0 ? r.tx.to_account_id : r.tx.account_id;
+            bySide[side] = (bySide[side] || 0) + 1;
+          });
+          log.push('extras real ' + x.name + ' fata de foaie: ' + linked + ' din ' + lines.length + ' linii s-ar lega de miscari din foaie (' + day13 +
+            ' cu ziua 13; cu 5 zile in loc de ' + B.extrasView.DAYS + ': ' + n5 + '); pe conturile din foaie ' + JSON.stringify(bySide) + '; pe luni ' + Object.keys(months).sort().map(function (m) {
+              return m + ' ' + months[m].link + '/' + months[m].lines; }).join(', ') + '; nelegate, pe feluri ' + JSON.stringify(unk));
+        });
+      }
       async function realStatements() {
         var list = new URLSearchParams(location.search).get('extras');
         if (!list) return;
@@ -737,6 +815,7 @@
         for (var path of list.split(',')) {
           var name = decodeURIComponent(path.slice(path.lastIndexOf('/') + 1));
           var st = await B.extras.read(await (await fetch(path)).arrayBuffer());
+          realSt.push({ name: name, st: st });
           check('extras real ' + name + ': totalurile din antet', st.check.ok, st.check.problems.join(' | '));
           var kinds = {}, months = {}, dup = 0, cardOther = 0;
           st.lines.forEach(function (l) {
@@ -824,6 +903,7 @@
           log.push('fisier: luni cu avere totala ' + d.months.filter(function (m) { return m.recon.netWorthEur !== null; }).length + ', cu bani in conturi ' + d.months.filter(function (m) { return m.recon.cashEur !== null; }).length);
           chartsCheck('fisier', d);
           bridgeCheck('fisier', d, importCheck('fisier', d));
+          realMatch(d);
           showCharts(d);
           log.push('fisier (' + ms + ' ms): ' + JSON.stringify(r));
         }

@@ -54,6 +54,15 @@
           A('2026-12-09T07:30:01Z', U2, 'transaction_tags', 'delete', { wallet_id: W, transaction_id: 'x1', tag_id: 't2' }, null),
           A('2026-12-09T08:00:00Z', U1, 'wallet_invites', 'insert', null, { id: 'i9', wallet_id: W, email: 'mara@exemplu.ro', display_name: 'Mara' })])
       };
+      // ?extras: si un cont „Neatribuit (import)” cu miscari din foaie in aprilie 2024 (una fara zi, pusa pe 13; una cu bacsis;
+      // una pe numerar, care nu trebuie legata), ca liniile extrasului fictiv sa aiba de ce se lega
+      if (/[?&]extras/.test(location.search)) {
+        data.accounts.push({ id: 'a5', name: 'Neatribuit (import)', type: 'other', currency: 'RON', owner_user_id: null, initial_balance: 0, initial_balance_date: '2024-01-01', active: true });
+        data.account_balances.push({ account_id: 'a5', balance: -2085.4 });
+        var old = function (id, kind, date, amount, tip, account, cat, merchant) { return { id: id, kind: kind, date: date, amount: amount, tip: tip, merchant: merchant, note: null, account_id: account, to_account_id: null, to_amount: null, category_id: cat, source: 'import', transaction_tags: [] }; };
+        data.transactions.push(old('f1', 'expense', '2024-04-13', 900, 0, 'a5', 'c1', 'ferma'), old('f2', 'expense', '2024-04-02', 115.5, 5, 'a5', 'c1', 'magazin'),
+          old('f3', 'income', '2024-04-13', 5000, 0, 'a5', 'c9', 'salariu'), old('f4', 'expense', '2024-04-12', 65.4, 0, 'a2', 'c1', 'nu se leaga: numerar'));
+      }
       // ?grup: un grup de prieteni (js/grup.js) in locul portofelului personal
       // ?multe: inca 25 de cheltuieli din noiembrie, ca lista „Ultimele miscari” sa aiba ce ascunde (&maimulte: apasa „Mai multe”)
       if (/[?&]multe/.test(location.search)) {
@@ -256,6 +265,12 @@
           rpc: function (name) {
             if (name === 'import_statement') return Promise.resolve({ data: { statement_id: 's-9', inserted: 14, skipped: 0, parties: 11, iban_set: true }, error: null });
             if (name === 'delete_statement') return Promise.resolve({ data: { lines: 14, created: 2, linked: 1, ignored: 1 }, error: null });
+            if (name === 'bank_lines_apply') {
+              var cnt = { create: 0, link: 0, ignore: 0, reset: 0 };
+              arguments[1].p_items.forEach(function (it) { cnt[it.action]++; });
+              window.previewApplied = arguments[1].p_items;
+              return Promise.resolve({ data: cnt, error: null });
+            }
             return Promise.resolve({ data: W, error: null });
           },
           auth: {
@@ -462,11 +477,20 @@
           var s = document.querySelector('#extras select[aria-label="Luna liniilor afisate"]'); s.value = q.get('luna'); s.dispatchEvent(new Event('change'));
         }
         if (q.get('filtru')) { var f = document.querySelector('#extras select[aria-label="Ce contrapartide se arata"]'); f.value = q.get('filtru'); f.dispatchEvent(new Event('change')); }
+        // &aplic: apasa „Aplica propunerile bifate”; ce s-a trimis bazei si mesajul ajung in data-aplicat
+        if (q.has('aplic')) {
+          [].filter.call(document.querySelectorAll('#extras button.primary'), function (b) { return /^Aplica/.test(b.textContent); })[0].click();
+          await new Promise(function (r) { setTimeout(r, 500); });
+          document.body.setAttribute('data-aplicat', JSON.stringify(window.previewApplied) + ' || ' + document.getElementById('message').textContent);
+        }
+        // &linii=done: liniile rezolvate (cu „Anuleaza”) in locul celor de rezolvat
+        if (q.get('linii')) { var lv = document.querySelector('#extras select[aria-label="Liniile aratate"]'); lv.value = q.get('linii'); lv.dispatchEvent(new Event('change')); }
         if (q.has('ingust')) document.documentElement.style.width = '375px';
         var sec = document.getElementById('extras');
         document.body.setAttribute('data-extras', sec.querySelector('summary').textContent + ' | ' + sec.querySelectorAll('table').length + ' tabele | ' +
           [].map.call(sec.querySelectorAll('h3'), function (h) { return h.textContent; }).join(' / ') + ' | ' +
-          ((sec.querySelector('.primary') || {}).disabled ? 'buton oprit' : 'buton activ') + ' | ' + (sec.querySelector('[role="status"]') || {}).textContent);
+          [].map.call(sec.querySelectorAll('button.primary'), function (b) { return b.textContent + (b.disabled ? ' (oprit)' : ''); }).join(', ') + ' | ' +
+          [].map.call(sec.querySelectorAll('li label > span'), function (s) { return s.textContent; }).join(' // ') + ' | ' + (sec.querySelector('[role="status"]') || {}).textContent);
       }, 400);
     })();
     if (new URLSearchParams(location.search).has('venit')) {

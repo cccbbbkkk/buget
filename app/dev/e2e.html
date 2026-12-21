@@ -394,6 +394,30 @@
         var lTrNow = must(await db.from('bank_lines').select('status, transaction_id').eq('id', lTr.id).single(), 'linia transferului');
         check('extras: linia a carei miscare a fost stearsa redevine de rezolvat', lTrNow.status === 'new' && lTrNow.transaction_id === null, lTrNow.status);
 
+        // propunerile cardului (B.extras.plan), trimise asa cum sunt: o miscare „din foaie” fara zi (13) se leaga si se muta pe
+        // contul si la data din extras; o plata cu cardul devine cheltuiala dupa ce contrapartida ei e lamurita. Apoi totul se anuleaza.
+        var sheetTx = crypto.randomUUID();
+        must(await db.from('transactions').insert({ id: sheetTx, wallet_id: wallet, kind: 'expense', date: lLink.date.slice(0, 8) + '13', account_id: nAcc.id,
+          category_id: cats[0].id, amount: -Number(lLink.amount), tip: 0, merchant: 'din foaie e2e', note: null, source: 'import' }), 'miscare din foaie');
+        made.tx.push(sheetTx);
+        must(await db.from('bank_parties').update({ action: 'expense', category_id: cats[0].id }).eq('id', lExp.party_id), 'contrapartida lamurita');
+        var pAccounts = must(await db.from('accounts').select('id, name, type, currency, iban').eq('wallet_id', wallet).is('deleted_at', null), 'conturi pentru propuneri');
+        var pData = await B.extrasView.load(db, wallet);
+        var props = B.extrasView.proposals(pData, { state: { accounts: pAccounts, categories: cats } });
+        // lLink si lTr sunt doua plati identice (aceeasi zi, aceeasi suma): oricare poate primi miscarea
+        var lTwin = [lLink, lTr].filter(function (l) { return props[l.id] && props[l.id].action === 'link' && props[l.id].tx.id === sheetTx; })[0] || lLink;
+        var pLink = props[lTwin.id] || {}, pExp = props[lExp.id] || {};
+        check('extras (propuneri): miscarea din foaie fara zi se leaga, plata cu cardul devine cheltuiala',
+          pLink.action === 'link' && pLink.tx.id === sheetTx && pLink.item.set_account && pLink.item.set_date && pExp.action === 'create' && pExp.item.tx.category_id === cats[0].id,
+          pLink.text + ' / ' + pExp.text);
+        var viaPlan = must(await db.rpc('bank_lines_apply', { p_wallet: wallet, p_items: [Object.assign({ line_id: lTwin.id }, pLink.item), Object.assign({ line_id: lExp.id }, pExp.item)] }), 'aplicarea propunerilor');
+        var sheetNow = must(await db.from('transactions').select('account_id, date').eq('id', sheetTx).single(), 'miscarea din foaie dupa legare');
+        check('extras (propuneri): baza primeste propunerile asa cum sunt', viaPlan.link === 1 && viaPlan.create === 1 && sheetNow.account_id === bAcc.id && sheetNow.date === lTwin.date,
+          JSON.stringify(viaPlan));
+        must(await db.rpc('bank_lines_apply', { p_wallet: wallet, p_items: [{ line_id: lTwin.id, action: 'reset' }, { line_id: lExp.id, action: 'reset' }] }), 'anularea propunerilor');
+        must(await db.from('transactions').delete().eq('id', sheetTx), 'stergere miscare din foaie');
+        must(await db.from('bank_parties').update({ action: null, category_id: null }).eq('id', lExp.party_id), 'contrapartida inapoi');
+
         // stergerea extrasului: anuleaza ce a ramas (venitul, linia ignorata) si scoate liniile; soldurile revin
         var gone = must(await db.rpc('delete_statement', { p_statement: r1.statement_id }), 'stergere extras');
         var leftLines = await db.from('bank_lines').select('id', { count: 'exact', head: true }).eq('wallet_id', wallet).eq('account_id', bAcc.id);
