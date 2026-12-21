@@ -205,7 +205,10 @@
       }
       var inc = { amount: round2(x.amount), received: true, source: cat && /chirie/i.test(cat.name) ? 'chirie' : 'formula' };
       a.incomes.push(inc);
-      m.incomes.push({ account: a.label, row: 0, ref: a.ref, amount: inc.amount, received: true, source: inc.source });
+      // in plus fata de foaie: ziua, categoria venitului, de la cine si nota (fara nota pusa de import, care doar numeste randul din foaie)
+      var note = (t.note || '').trim();
+      m.incomes.push({ account: a.label, row: 0, ref: a.ref, amount: inc.amount, received: true, source: inc.source,
+        day: x.day, category: cat ? cat.name : '', merchant: (t.merchant || '').trim(), note: /din foaie/.test(note) ? '' : note });
     });
     var maxAccounts = 0;
     months.forEach(function (m) {

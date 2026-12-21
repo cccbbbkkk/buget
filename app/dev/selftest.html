@@ -440,8 +440,23 @@
             } catch (err) { broken.push(v + ' ' + pick[0] + ': ' + err.message); }
           });
         });
+        // situatia unui comerciant (Comercianti -> un nume) si veniturile lunii, cu lista lor si totalul
+        st.monthView = ''; st.month = b2.months.length - 1;
+        b2.merchants.slice(0, 3).forEach(function (mc, k) {
+          st.merchant = mc.name; st.merchantYear = '';
+          try {
+            var mbox = document.createElement('div');
+            [].concat(B.app.views.comercianti(b2)).forEach(function (node) { if (node) mbox.appendChild(node); });
+            if (!/Pe ani/.test(mbox.textContent) || !/Luna de luna/.test(mbox.textContent)) broken.push('comerciantul ' + (k + 1) + ': lipsesc situatiile');
+            if (/NaN|undefined|Infinity/.test(mbox.innerHTML)) broken.push('comerciantul ' + (k + 1) + ': valori stricate');
+          } catch (err) { broken.push('comerciantul ' + (k + 1) + ': ' + err.message); }
+        });
+        st.merchant = '';
+        var lbox = document.createElement('div');
+        [].concat(B.app.views.luna(b2)).forEach(function (node) { if (node) lbox.appendChild(node); });
+        if (!/Veniturile lunii/.test(lbox.textContent) || !/Graficele lunii/.test(lbox.textContent)) broken.push('luna: lipsesc veniturile lunii sau drumul spre grafice');
         st.data = keep.data; st.month = keep.month; st.wb = keep.wb; st.monthView = keep.view; st.chartYear = keep.y; st.chartMonth = keep.mo;
-        check(name + ': punte, toate taburile se deseneaza peste datele din portofel', broken.length === 0, broken.join('; '));
+        check(name + ': punte, toate taburile se deseneaza peste datele din portofel (si situatia unui comerciant)', broken.length === 0, broken.join('; '));
         log.push(name + ': punte ' + JSON.stringify({ luni: b.months.length, linii: b.lines.length, categorii: b.categories.length, comercianti: b.merchants.length, randuri: b.meta.totalRow - 2 }));
         return b2;
       }
