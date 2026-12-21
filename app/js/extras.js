@@ -439,6 +439,7 @@
   //      (ziua implicita, cand foaia nu o spunea) se potriveste cu orice zi din aceeasi luna. Miscarea trebuie sa fie pe
   //      contul extrasului sau pe un cont fara IBAN care poate fi „neatribuit” (curent, economii, altul), nu pe numerar, card
   //      de credit sau bonuri. Fiecare miscare se leaga cel mult de o linie a contului; perechile cele mai apropiate intai;
+  //      la legare miscarea trece pe contul extrasului si ia ziua din extras doar in aceeasi luna (luna din foaie nu se schimba);
   //   2. altfel, ce spune contrapartida: miscare noua (cheltuiala, venit, transfer catre / din contul ei) sau ignorare;
   //   3. altfel nimic: contrapartida este de lamurit (sau transferul nu se poate face singur, de exemplu intre monede).
   // o: { lines, parties: {id: contrapartida}, accounts, categories, txs (miscarile din jurul datelor liniilor),
@@ -471,7 +472,7 @@
         var diff = diffDays(t.date, l.date);
         var unknown = t.source === 'import' && t.date.slice(8, 10) === UNKNOWN_DAY && t.date.slice(0, 7) === l.date.slice(0, 7);
         if (diff > days && !unknown) return;
-        pairs.push({ l: l, t: t, own: own, side: x.side, diff: diff, unknown: diff > days, score: (diff > days ? 1000 : diff * 10) + (own ? 0 : 1) });
+        pairs.push({ l: l, t: t, own: own, side: x.side, diff: diff, unknown: diff > days, score: (diff > days ? 1000 : diff * 10) + (own ? 0 : 1) + (t.date.slice(0, 7) === l.date.slice(0, 7) ? 0 : 5) });
       });
     });
     pairs.sort(function (a, b) { return a.score - b.score || (a.l.date < b.l.date ? -1 : a.l.date > b.l.date ? 1 : 0); });
@@ -487,8 +488,12 @@
       var label = [cat[t.category_id], t.merchant].filter(Boolean).join(', ');
       var changes = [];
       if (!p.own) changes.push('trece de pe „' + name(p.side) + '” pe contul extrasului');
-      if (t.date !== p.l.date) changes.push('data ' + dmy(t.date) + ' devine ' + dmy(p.l.date) + (p.unknown ? ' (in foaie ziua nu era scrisa)' : ''));
-      out[p.l.id] = { action: 'link', tx: t, item: { action: 'link', transaction_id: t.id, set_account: !p.own, set_date: t.date !== p.l.date },
+      // luna miscarii nu se schimba: o plata trecuta in foaie pe 30 iunie si executata de banca pe 1 iulie ramane in iunie,
+      // ca totalurile lunilor sa ramana cele din foaie; in aceeasi luna, miscarea ia ziua din extras
+      var sameMonth = t.date.slice(0, 7) === p.l.date.slice(0, 7), moveDate = sameMonth && t.date !== p.l.date;
+      if (moveDate) changes.push('data ' + dmy(t.date) + ' devine ' + dmy(p.l.date) + (p.unknown ? ' (in foaie ziua nu era scrisa)' : ''));
+      else if (!sameMonth) changes.push('data ramane ' + dmy(t.date) + ' (in extras e ' + dmy(p.l.date) + ', in alta luna; luna din foaie nu se schimba)');
+      out[p.l.id] = { action: 'link', tx: t, item: { action: 'link', transaction_id: t.id, set_account: !p.own, set_date: moveDate },
         text: 'Leaga de ' + what + (label ? ' „' + label + '”' : '') + ' din ' + dmy(t.date) + (changes.length ? ': ' + changes.join(', ') : ' (deja pe acest cont, aceeasi zi)') };
     });
 

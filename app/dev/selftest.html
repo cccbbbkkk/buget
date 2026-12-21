@@ -775,6 +775,11 @@
         var magP = X.plan({ lines: [mag], parties: prt, accounts: accs, categories: [], txs: txs2, taken: {} })[mag.id];
         check('extras (rezolvare): cheltuiala cu bacsis se potriveste cu suma platita (suma + bacsis)', Math.round(mag.amount * 100) === -12050 && magP.action === 'link' && magP.tx.id === 't8',
           magP.text);
+        // plata trecuta in foaie pe ultima zi a lunii, executata de banca pe 1 a lunii urmatoare: se leaga, dar luna din foaie ramane
+        var edgeLine = Object.assign({}, pick('payment_order', -250)[0], { id: 'margine', date: '2024-05-01', amount: -600 });
+        var edgeP = X.plan({ lines: [edgeLine], parties: prt, accounts: accs, categories: [], txs: [tx('tm', 'expense', '2024-04-30', 600, 'nea', 'import')], taken: {} })[edgeLine.id];
+        check('extras (rezolvare): legarea nu muta miscarea in alta luna (30 aprilie ramane in aprilie)',
+          edgeP.action === 'link' && edgeP.tx.id === 'tm' && edgeP.item.set_account && !edgeP.item.set_date && /data ramane 30\.04\.2024/.test(edgeP.text), edgeP.text);
         setP('iban:RO00RZBR0000060000000006', { action: 'transfer', account_id: 'eur' });
         var fxp = X.plan({ lines: pick('fx_exchange', -99.5), parties: prt, accounts: accs, categories: [], txs: [], taken: {} });
         check('extras (rezolvare): transferul intre monede nu se face singur', fxp[pick('fx_exchange', -99.5)[0].id].action === null, fxp[pick('fx_exchange', -99.5)[0].id].text);

@@ -38,7 +38,7 @@
     var res = await Promise.all([
       all(function () { return db.from('bank_statements').select('id, account_id, bank, period_from, period_to, file_name, line_count, inserted, opening, closing, created_at').eq('wallet_id', w).order('period_from', { ascending: false }).order('id'); }),
       all(function () { return db.from('bank_parties').select('id, key, iban, card, name, bank, account_id, action, category_id, merchant, note').eq('wallet_id', w).order('id'); }),
-      all(function () { return db.from('bank_lines').select('id, statement_id, account_id, party_id, party_name, date, amount, kind, details, status, transaction_id').eq('wallet_id', w).order('date').order('id'); })
+      all(function () { return db.from('bank_lines').select('id, statement_id, account_id, party_id, party_name, date, amount, kind, details, status, transaction_id, link_prev').eq('wallet_id', w).order('date').order('id'); })
     ]);
     // miscarile din jurul liniilor de rezolvat (lunile lor, cu cateva zile in plus), pentru legarea de cele existente
     var open = res[2].filter(function (l) { return l.status === 'new'; }), txs = [];
@@ -382,7 +382,11 @@
       };
       if (my.stmt && !data.statements.some(function (s) { return s.id === my.stmt; })) my.stmt = '';
       var stmtOk = function (l) { return !my.stmt || l.statement_id === my.stmt; };
-      var inView = function (l) { return my.view === 'open' ? l.status === 'new' : l.status !== 'new'; };
+      // legaturile facute cu regula veche, care au mutat miscarea in alta luna decat cea din foaie (se anuleaza si se leaga din nou)
+      var moved = function (l) { return l.status === 'linked' && l.link_prev && l.link_prev.date && l.link_prev.date.slice(0, 7) !== l.date.slice(0, 7); };
+      var movedCount = data.lines.filter(function (l) { return stmtOk(l) && moved(l); }).length;
+      if (my.view === 'moved' && !movedCount) my.view = 'open';
+      var inView = function (l) { return my.view === 'open' ? l.status === 'new' : my.view === 'moved' ? moved(l) : l.status !== 'new'; };
       var pre = data.lines.filter(function (l) { return stmtOk(l) && inView(l); }), byParty = {};
       pre.forEach(function (l) { byParty[l.party_id] = (byParty[l.party_id] || 0) + 1; });
       if (my.party && !byParty[my.party]) my.party = '';
@@ -591,7 +595,7 @@
         if (my.view === 'open') { items.push(openItem(l)); return; }
         var details = l.details ? el('div', { class: 'muted', style: 'overflow-wrap:anywhere' }, String(l.details).replace(/\n/g, ' · ')) : null;
         items.push(el('li', { style: 'border-top:1px solid var(--line);padding:8px 0' }, el('div', null, lineHead(l)), details,
-          el('div', { class: 'row' }, el('span', null, STATUS[l.status] || l.status),
+          el('div', { class: 'row' }, el('span', null, (STATUS[l.status] || l.status) + (moved(l) ? '; a mutat miscarea din ' + dateText(l.link_prev.date) + ', din alta luna' : '')),
             el('button', { type: 'button', 'aria-label': 'Anuleaza rezolvarea liniei din ' + dateText(l.date), onclick: function () { undo([l]); } }, 'Anuleaza'))));
       });
       ctx.add(holder, items.length ? el('ul', { style: 'list-style:none;padding:0;margin:0' }, items)
@@ -618,14 +622,15 @@
       return [
         el('h3', null, '3 · Liniile: ce devine fiecare'),
         el('p', { class: 'muted' }, 'Pentru fiecare linie de rezolvat, aplicatia propune: legarea de o miscare care exista deja (aceeasi suma, data la cel mult ' +
-          DAYS + ' zile; o miscare din foaie fara zi scrisa, pusa pe 13, se potriveste cu orice zi din luna ei), mutata atunci pe contul si la data din extras; ' +
+          DAYS + ' zile; o miscare din foaie fara zi scrisa, pusa pe 13, se potriveste cu orice zi din luna ei), mutata atunci pe contul din extras si, daca e in aceeasi luna, la ziua din extras (luna din foaie nu se schimba); ' +
           'altfel o miscare noua sau ignorarea, dupa ce ai ales la „Cu cine”. In lunile care exista deja in foaie, miscarile noi sunt propuse nebifate: verifica intai sa nu fie trecute acolo altfel. ' +
           'Cu „Altfel…” alegi pentru o singura linie altceva decat propunerea (de exemplu o factura platita pentru alta gospodarie, cu eticheta ei, ' +
           'sau o plata catre o persoana care e de fapt o restituire); contrapartida ramane cum era, iar alegerea se tine pana aplici sau inchizi pagina. ' +
           'Se aplica doar ce bifezi; orice rezolvare se poate anula.'),
         el('div', { class: 'filters' },
           el('label', null, 'Arata', el('select', { 'aria-label': 'Liniile aratate', onchange: function (ev) { my.view = ev.target.value; my.month = ''; refresh(); } },
-            el('option', { value: 'open', selected: my.view === 'open' || null }, 'de rezolvat'), el('option', { value: 'done', selected: my.view === 'done' || null }, 'rezolvate'))),
+            el('option', { value: 'open', selected: my.view === 'open' || null }, 'de rezolvat'), el('option', { value: 'done', selected: my.view === 'done' || null }, 'rezolvate'),
+            movedCount ? el('option', { value: 'moved', selected: my.view === 'moved' || null }, 'legate care au mutat miscarea in alta luna (' + nf0.format(movedCount) + ')') : null)),
           data.statements.length > 1 ? el('label', null, 'Extrasul', el('select', { 'aria-label': 'Extrasul liniilor', onchange: function (ev) { my.stmt = ev.target.value; my.month = ''; refresh(); } },
             [el('option', { value: '' }, 'toate')].concat(data.statements.map(function (s) {
               return el('option', { value: s.id, selected: my.stmt === s.id || null }, accountName(s.account_id) + ', ' + dateText(s.period_from) + ' – ' + dateText(s.period_to));
@@ -641,6 +646,14 @@
           el('label', null, 'Ordinea', el('select', { 'aria-label': 'Ordinea liniilor', onchange: function (ev) { my.order = ev.target.value; refresh(); } },
             el('option', { value: 'date', selected: my.order === 'date' || null }, 'dupa data'),
             el('option', { value: 'party', selected: my.order === 'party' || null }, 'dupa cine (grupate)')))),
+        movedCount && my.view !== 'moved' ? el('p', { class: 'note' }, nf0.format(movedCount) + (movedCount === 1 ? ' legatura facuta inainte a mutat miscarea' : ' legaturi facute inainte au mutat miscarea') +
+          ' din foaie in alta luna (de exemplu o plata din 30 iunie, executata de banca pe 1 iulie, a trecut in iulie). Acum luna din foaie nu se mai schimba; ' +
+          'anuleaza-le si leaga-le din nou ca sa revina in luna lor. ', el('button', { type: 'button', onclick: function () { my.view = 'moved'; my.month = ''; my.party = ''; refresh(); } }, 'Arata-le')) : null,
+        my.view === 'moved' ? el('p', { class: 'row' }, el('span', null, 'Anularea le readuce data si contul de dinainte; apoi apar la „de rezolvat”, cu propunerea noua.'),
+          el('button', { type: 'button', onclick: function () {
+            var all = data.lines.filter(function (l) { return stmtOk(l) && moved(l); });
+            if (window.confirm('Anulezi ' + (all.length === 1 ? 'legatura' : 'cele ' + all.length + ' legaturi') + ' care au mutat miscarea in alta luna?')) undo(all);
+          } }, 'Anuleaza toate (' + nf0.format(movedCount) + ')')) : null,
         my.view === 'open' ? summary : null,
         my.view === 'open' ? el('p', { class: 'row' }, applyBtn,
           el('button', { type: 'button', onclick: function () { setAll(true); } }, 'Bifeaza tot'),
