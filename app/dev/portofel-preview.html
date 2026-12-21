@@ -213,6 +213,7 @@
         };
         window.previewShortDay = shortDay.date;
       }
+      window.previewData = function () { return data; }; // ?extras&incarcate pune aici extrasele fictive
       function query(table) {
         var rows = data[table] || [];
         var q = { then: function (ok) { return Promise.resolve({ data: rows, error: null }).then(ok); } };
@@ -251,7 +252,12 @@
             }) }); },
             upload: function () { return Promise.resolve({ error: null }); }, remove: function () { return Promise.resolve({ error: null }); }
           }; } },
-          rpc: function () { return Promise.resolve({ data: W, error: null }); },
+          // extrasele (0012): raspunsuri ca ale bazei, ca mesajele de dupa incarcare / stergere sa aiba ce arata
+          rpc: function (name) {
+            if (name === 'import_statement') return Promise.resolve({ data: { statement_id: 's-9', inserted: 14, skipped: 0, parties: 11, iban_set: true }, error: null });
+            if (name === 'delete_statement') return Promise.resolve({ data: { lines: 14, created: 2, linked: 1, ignored: 1 }, error: null });
+            return Promise.resolve({ data: W, error: null });
+          },
           auth: {
             onAuthStateChange: function (cb) { setTimeout(function () { cb('INITIAL_SESSION', /[?&]login/.test(location.search) ? null : { user: { id: U1, email: 'ana@exemplu.ro' } }); }, 0); },
             signOut: function () { return Promise.resolve({}); }
@@ -420,18 +426,47 @@
     if (new URLSearchParams(location.search).has('import')) {
       setTimeout(function () { Buget.portofel.previewImport(Buget.chelt.analyze(Buget.demo.build()), 'date demonstrative'); document.getElementById('import').scrollIntoView(); }, 300);
     }
-    // ?extras: cardul „Extras bancar” pe extrasul inventat din js/demo.js; ?extras=<cale> pe un fisier ales (local, de ex.
-    // ../../data/private/...); &luna=AAAA-LL alege luna liniilor; &ingust = latime de telefon. Celelalte carduri se ascund.
+    // ?extras: cardul „Extrase bancare” cu extrasul inventat din js/demo.js citit (neincarcat); ?extras=<cale> pe un fisier ales
+    // (local, de ex. ../../data/private/...); &luna=AAAA-LL alege luna liniilor (si deschide „Ce contine fisierul”);
+    // &incarcate: extrasul fictiv e deja in baza falsa, pe „Card salariu” (cu cateva linii rezolvate si contrapartide lamurite),
+    // fara fisier citit (cu &fisier: si fisierul, care intra atunci singur pe acelasi cont); &filtru=all|unclear|set|open;
+    // &ingust = latime de telefon. Celelalte carduri se ascund; rezultatul in data-extras.
     (function () {
       var q = new URLSearchParams(location.search);
       if (!q.has('extras') || q.has('grup') || q.has('pontaj')) return;
       setTimeout(async function () {
         var path = q.get('extras'), name = path ? decodeURIComponent(path.slice(path.lastIndexOf('/') + 1)) : 'extras-demo.xlsx';
         var buf = path ? await (await fetch(path)).arrayBuffer() : await Buget.demo.statement();
-        Buget.portofel.previewStatement(await Buget.extras.read(buf), name);
+        var st = await Buget.extras.read(buf);
+        if (q.has('incarcate')) {
+          var d = window.previewData(), pl = Buget.extras.payload(st, Buget.extras.analyze(st), name), pid = {};
+          d.accounts[0].iban = st.iban;
+          d.bank_statements = [Object.assign({ id: 's-1', account_id: 'a1', line_count: pl.lines.length, inserted: pl.lines.length, created_at: '2026-12-21T10:00:00Z' }, pl.statement)];
+          d.bank_parties = pl.parties.map(function (p, i) { pid[p.key] = 'bp' + i; return Object.assign({ id: 'bp' + i, account_id: null, action: null, category_id: null, merchant: null, note: null }, p); });
+          d.bank_parties.forEach(function (p) {
+            if (p.key === 'cash') { p.action = 'transfer'; p.account_id = 'a2'; }
+            if (/^card:/.test(p.key) && /magazin/i.test(p.name)) { p.action = 'expense'; p.category_id = 'c1'; }
+            if (/ENERGIE/.test(p.name)) p.action = 'expense';
+          });
+          d.bank_lines = pl.lines.map(function (l, i) {
+            return { id: 'bl' + i, statement_id: 's-1', account_id: 'a1', party_id: pid[l.party_key], party_name: l.party_name, date: l.date, amount: l.amount, kind: l.kind,
+              status: i === 1 ? 'created' : i === 6 ? 'ignored' : 'new' };
+          });
+          document.querySelector('#extras summary').click();
+          await new Promise(function (r) { setTimeout(r, 300); });
+        }
+        if (!q.has('incarcate') || q.has('fisier')) Buget.portofel.previewStatement(st, name);
         document.querySelectorAll('section.card').forEach(function (c) { if (c.id !== 'extras') c.hidden = true; });
-        if (q.get('luna')) { var s = document.querySelector('#extras select'); s.value = q.get('luna'); s.dispatchEvent(new Event('change')); }
+        if (q.get('luna')) {
+          document.querySelector('#extras details details').open = true;
+          var s = document.querySelector('#extras select[aria-label="Luna liniilor afisate"]'); s.value = q.get('luna'); s.dispatchEvent(new Event('change'));
+        }
+        if (q.get('filtru')) { var f = document.querySelector('#extras select[aria-label="Ce contrapartide se arata"]'); f.value = q.get('filtru'); f.dispatchEvent(new Event('change')); }
         if (q.has('ingust')) document.documentElement.style.width = '375px';
+        var sec = document.getElementById('extras');
+        document.body.setAttribute('data-extras', sec.querySelector('summary').textContent + ' | ' + sec.querySelectorAll('table').length + ' tabele | ' +
+          [].map.call(sec.querySelectorAll('h3'), function (h) { return h.textContent; }).join(' / ') + ' | ' +
+          ((sec.querySelector('.primary') || {}).disabled ? 'buton oprit' : 'buton activ') + ' | ' + (sec.querySelector('[role="status"]') || {}).textContent);
       }, 400);
     })();
     if (new URLSearchParams(location.search).has('venit')) {

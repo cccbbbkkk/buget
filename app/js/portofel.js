@@ -1052,7 +1052,7 @@
   // Extras bancar (js/extrasview.js): deocamdata doar previzualizare, fara salvare.
   function statementCard() {
     if (!B.extrasView || !B.extras) return null;
-    return B.extrasView.card({ el: el, add: add, nf2: nf2, message: message, render: render });
+    return B.extrasView.card({ db: db, state: state, el: el, add: add, nf2: nf2, message: message, explain: explain, render: render, refresh: refresh });
   }
   function viewMain() { return [walletBar(), state.showPassword ? passwordCard() : null, entryCard(), accountsCard(), chartsCard(), listCard(), membersCard(), journalCard(), exportCard(), statementCard(), importCard()]; }
 
@@ -1061,7 +1061,7 @@
     var w = state.wallet.id;
     var results = await Promise.all([
       db.from('wallet_members').select('user_id, display_name, role').eq('wallet_id', w).order('created_at'),
-      db.from('accounts').select('id, name, type, currency, owner_user_id, initial_balance, initial_balance_date, active')
+      db.from('accounts').select('id, name, type, currency, owner_user_id, initial_balance, initial_balance_date, active, iban')
         .eq('wallet_id', w).is('deleted_at', null).order('active', { ascending: false }).order('sort_order').order('name'),
       db.from('account_balances').select('account_id, balance').eq('wallet_id', w),
       db.from('categories').select('id, name, kind, active').eq('wallet_id', w).order('sort_order'),

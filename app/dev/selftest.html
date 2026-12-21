@@ -21,6 +21,7 @@
   <script src="../js/xlsxwrite.js"></script>
   <script src="../js/export.js"></script>
   <script src="../js/extras.js"></script>
+  <script src="../js/extrasview.js"></script>
   <script src="../js/exportgrup.js"></script>
   <script src="../js/exportpontaj.js"></script>
   <script src="../js/jurnal.js"></script>
@@ -705,6 +706,19 @@
           Object.keys(pkeys).length === pl.parties.length);
         check('extras: datele pentru baza dau rulajele din antet', plDebit === Math.round(pl.statement.total_debit * 100) && plCredit === Math.round(pl.statement.total_credit * 100),
           plDebit + ' / ' + plCredit);
+        // cardul „Extrase bancare” (js/extrasview.js): contrapartidele citite din baza, cu liniile lor; una rezolvata, una fara linii
+        var pid = {}, dbData = {
+          parties: pl.parties.map(function (p, i) { pid[p.key] = 'bp' + i; return Object.assign({ id: 'bp' + i, action: null }, p); }).concat([{ id: 'gol', key: 'iban:X', name: 'fara linii', card: false }]),
+          lines: pl.lines.map(function (l, i) { return { id: 'l' + i, party_id: pid[l.party_key], party_name: l.party_name, amount: l.amount, kind: l.kind, status: i === 1 ? 'created' : 'new', date: l.date }; })
+        };
+        var ps = B.extrasView.partyStats(dbData), psCash = ps.filter(function (s) { return s.p.key === 'cash'; })[0];
+        var psLines = ps.reduce(function (t, s) { return t + s.count; }, 0), psOpen = ps.reduce(function (t, s) { return t + s.open; }, 0);
+        check('extras (card): contrapartidele din baza au liniile lor, cele fara linii nu apar',
+          ps.length === an.parties.length && psLines === pl.lines.length && psOpen === pl.lines.length - 1 && !ps.some(function (s) { return s.p.id === 'gol'; }),
+          ps.length + ' / ' + psLines + ' / ' + psOpen);
+        check('extras (card): numerarul are plati si incasari si pare numerar; cele cu linii de rezolvat sunt primele',
+          !!psCash && psCash.outCents === 20000 && psCash.inCents === 70000 && psCash.role.role === 'cash' &&
+          ps.every(function (s, i) { return i === 0 || ps[i - 1].open >= s.open; }), psCash && psCash.role.label);
         check('extras: datele pentru baza trec prin JSON fara pierderi', JSON.stringify(JSON.parse(JSON.stringify(pl))) === JSON.stringify(pl) &&
           new Set(pl.lines.map(function (l) { return l.fingerprint; })).size === pl.lines.length);
 

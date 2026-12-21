@@ -433,7 +433,7 @@
   }
 
   B.extras = {
-    read: read, parse: parse, detect: detect, analyze: analyze, payload: payload, toCents: toCents, toIsoDate: toIsoDate,
+    read: read, parse: parse, detect: detect, analyze: analyze, payload: payload, partyRole: partyRole, toCents: toCents, toIsoDate: toIsoDate,
     looksLikeHolder: looksLikeHolder, looksLikeCompany: looksLikeCompany, KIND_NAMES: KIND_NAMES
   };
 })(window.Buget = window.Buget || {});

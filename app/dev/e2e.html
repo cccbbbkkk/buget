@@ -17,6 +17,7 @@
   <script src="../js/chelt.js"></script>
   <script src="../js/demo.js"></script>
   <script src="../js/extras.js"></script>
+  <script src="../js/extrasview.js"></script>
   <script src="../js/import.js"></script>
   <script src="../js/bridge.js"></script>
   <script src="../js/xlsxwrite.js"></script>
@@ -321,6 +322,11 @@
         check('extras: jurnalul primeste o linie pe extras (plus IBAN-ul pus pe cont)', (await auditCount()) - auditE === 2, String((await auditCount()) - auditE));
         var pKeys = must(await db.from('bank_parties').select('key').eq('wallet_id', wallet).in('key', epl.parties.map(function (p) { return p.key; })), 'contrapartide');
         check('extras: fiecare contrapartida o singura data', pKeys.length === epl.parties.length, pKeys.length + ' din ' + epl.parties.length);
+        // ce citeste cardul „Extrase bancare” (js/extrasview.js): extrasul, liniile si contrapartidele lui
+        var cardData = await B.extrasView.load(db, wallet), cardStats = B.extrasView.partyStats(cardData);
+        check('extras (card): cardul citeste extrasul, liniile si contrapartidele lor', cardData.statements.some(function (s) { return s.id === r1.statement_id; }) &&
+          cardData.lines.filter(function (l) { return l.statement_id === r1.statement_id; }).length === epl.lines.length && cardStats.length >= epl.parties.length,
+          cardData.statements.length + ' extrase, ' + cardData.lines.length + ' linii, ' + cardStats.length + ' contrapartide cu linii');
         var r2 = must(await db.rpc('import_statement', stArgs(bAcc.id)), 'reincarcare extras');
         check('extras: reincarcarea aceluiasi extras nu dubleaza nimic', r2.statement_id === null && r2.inserted === 0 && r2.skipped === epl.lines.length, JSON.stringify(r2));
         var elsewhere = await db.rpc('import_statement', stArgs(nAcc.id));
