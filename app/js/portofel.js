@@ -262,6 +262,31 @@
       el('button', { type: 'submit', class: 'primary' }, 'Creeaza pontajul'));
   }
 
+  // Numele portofelului deschis (personal, grup sau pontaj), schimbat de un administrator; se vede in jurnal.
+  function renameForm() {
+    var w = state.wallet, kind = w.kind === 'group' ? 'grupului' : w.kind === 'time' ? 'portofelului de timp' : 'portofelului';
+    var name = el('input', { type: 'text', required: true, maxlength: 60, value: w.name });
+    return el('form', { class: 'form boxed', onsubmit: async function (ev) {
+      ev.preventDefault();
+      if (state.busy) return;
+      var v = name.value.trim();
+      if (!v) return message('Numele nu poate fi gol.', true);
+      if (v === w.name) { state.renaming = false; render(); return; }
+      state.busy = true; message('');
+      try {
+        var res = await db.from('wallets').update({ name: v }).eq('id', w.id).select('id, name');
+        if (res.error) throw res.error;
+        if (!res.data || !res.data.length) throw new Error('Baza nu a primit noul nume.');
+        w.name = v;
+        (state.memberships || []).forEach(function (m) { if (m.wallet_id === w.id && m.wallets) m.wallets.name = v; });
+        state.renaming = false;
+        render();
+        message('Numele ' + kind + ' este acum „' + v + '”.');
+      } catch (err) { message(explain(err), true); } finally { state.busy = false; }
+    } }, field('Numele nou al ' + kind, name),
+      el('button', { type: 'submit', class: 'primary' }, 'Salveaza numele'));
+  }
+
   function walletBar() {
     var list = state.memberships || [];
     var label = function (w) { return w.name + (w.kind === 'group' ? ' (grup)' : w.kind === 'time' ? ' (pontaj)' : ''); };
@@ -269,14 +294,19 @@
       el('div', { class: 'row' },
         list.length > 1
           ? el('label', { class: 'row' }, el('span', null, 'Portofel'), el('select', { 'aria-label': 'Portofelul deschis', onchange: function (ev) {
+            state.renaming = false;
             try { window.localStorage.setItem(WALLET_KEY, ev.target.value); } catch (e) { /* fara stocare locala */ }
             load(ev.target.value);
           } }, list.map(function (m) { return el('option', { value: m.wallet_id, selected: m.wallet_id === state.wallet.id }, label(m.wallets)); })))
           : el('strong', null, label(state.wallet)),
-        el('button', { type: 'button', 'aria-expanded': state.newGroup ? 'true' : 'false', onclick: function () { state.newGroup = !state.newGroup; state.newTime = false; message(''); render(); } },
+        el('button', { type: 'button', 'aria-expanded': state.newGroup ? 'true' : 'false', onclick: function () { state.newGroup = !state.newGroup; state.newTime = false; state.renaming = false; message(''); render(); } },
           state.newGroup ? 'Renunta la grupul nou' : '+ Grup nou'),
-        el('button', { type: 'button', 'aria-expanded': state.newTime ? 'true' : 'false', onclick: function () { state.newTime = !state.newTime; state.newGroup = false; message(''); render(); } },
-          state.newTime ? 'Renunta la pontajul nou' : '+ Pontaj nou')),
+        el('button', { type: 'button', 'aria-expanded': state.newTime ? 'true' : 'false', onclick: function () { state.newTime = !state.newTime; state.newGroup = false; state.renaming = false; message(''); render(); } },
+          state.newTime ? 'Renunta la pontajul nou' : '+ Pontaj nou'),
+        state.member && state.member.role === 'admin' ? el('button', { type: 'button', 'aria-expanded': state.renaming ? 'true' : 'false', onclick: function () {
+          state.renaming = !state.renaming; state.newGroup = false; state.newTime = false; message(''); render();
+        } }, state.renaming ? 'Renunta la redenumire' : 'Redenumeste') : null),
+      state.renaming ? renameForm() : null,
       state.newGroup ? newGroupForm(state.member ? state.member.display_name : '') : null,
       state.newTime ? newTimeForm(state.member ? state.member.display_name : '') : null);
   }

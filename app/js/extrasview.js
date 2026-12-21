@@ -342,12 +342,17 @@
           return el('li', { style: 'border-top:1px solid var(--line);padding:8px 0' },
             el('strong', null, p.name || '-'), sub ? el('div', { class: 'muted', style: 'overflow-wrap:anywhere' }, sub) : null,
             el('div', { class: 'muted' }, nums),
-            meaning(s));
+            el('div', { class: 'row', style: 'align-items:flex-start' }, meaning(s),
+              el('button', { type: 'button', 'aria-label': 'Arata la „Liniile” doar liniile cu ' + (p.name || '-'), onclick: function () {
+                my.party = p.id; my.view = s.open ? 'open' : 'done'; my.month = ''; my.stmt = '';
+                redrawLines();
+                linesBox.scrollIntoView({ block: 'start' });
+              } }, (s.open ? 'Liniile de rezolvat' : 'Liniile') + ' (' + nf0.format(s.open || s.count) + ')')));
         })));
       }
       draw();
       return [
-        el('h3', null, 'Cu cine'),
+        el('h3', null, '2 · Cu cine: ce inseamna fiecare contrapartida'),
         el('p', { class: 'muted' }, 'Fiecare contrapartida (un IBAN, un comerciant la card, numerarul) apare o singura data, oricate linii ar avea. ' +
           'Spune o data ce inseamna si aplicatia tine minte: transfer catre un cont din portofel (al tau, al altui membru, cardul de credit, ' +
           'un depozit, imprumuturile), cheltuiala sau venit cu categoria lor, ori de ignorat. Se salveaza pe loc. „Ce pare” este doar ghicit din extras.'),
@@ -378,11 +383,26 @@
       if (my.stmt && !data.statements.some(function (s) { return s.id === my.stmt; })) my.stmt = '';
       var stmtOk = function (l) { return !my.stmt || l.statement_id === my.stmt; };
       var inView = function (l) { return my.view === 'open' ? l.status === 'new' : l.status !== 'new'; };
-      var base = data.lines.filter(function (l) { return stmtOk(l) && inView(l); });
+      var pre = data.lines.filter(function (l) { return stmtOk(l) && inView(l); }), byParty = {};
+      pre.forEach(function (l) { byParty[l.party_id] = (byParty[l.party_id] || 0) + 1; });
+      if (my.party && !byParty[my.party]) my.party = '';
+      my.order = my.order || 'date';
+      // numele contrapartidei; cand doua au acelasi nume (aceeasi persoana, alt IBAN), se adauga sfarsitul IBAN-ului
+      var sameName = {};
+      data.parties.forEach(function (p) { sameName[p.name] = (sameName[p.name] || 0) + 1; });
+      var partyLabel = function (id) {
+        var p = parties[id];
+        if (!p) return '-';
+        return (p.name || '-') + (sameName[p.name] > 1 ? ' (' + (p.iban ? '…' + p.iban.slice(-4) : p.card ? 'card' : p.key) + ')' : '');
+      };
+      var byLabel = function (a, b) { return partyLabel(a).localeCompare(partyLabel(b), 'ro', { sensitivity: 'base' }) || (a < b ? -1 : a > b ? 1 : 0); };
+      var base = pre.filter(function (l) { return !my.party || l.party_id === my.party; });
       var months = {};
       base.forEach(function (l) { months[l.date.slice(0, 7)] = (months[l.date.slice(0, 7)] || 0) + 1; });
       if (my.month && !months[my.month]) my.month = '';
       var list = base.filter(function (l) { return !my.month || l.date.slice(0, 7) === my.month; });
+      // „dupa cine”: liniile aceleiasi contrapartide una dupa alta (in fiecare grup, dupa data), ca sa se bifeze impreuna
+      if (my.order === 'party') list = list.slice().sort(function (a, b) { return byLabel(a.party_id, b.party_id); });
       var checked = function (l) {
         var pr = planOf(l);
         if (my.view !== 'open' || !pr || !pr.action) return false;
@@ -552,12 +572,27 @@
       }
 
       var shown = list.slice(0, SHOW_MAX);
-      var items = shown.map(function (l) {
-        if (my.view === 'open') return openItem(l);
+      // in ordinea „dupa cine”, fiecare grup are un antet cu numele, cate linii are si bifarea / anularea lui intreaga
+      function groupHead(id) {
+        var group = shown.filter(function (l) { return l.party_id === id; });
+        var n = group.length === 1 ? '1 linie' : nf0.format(group.length) + ' linii', who = partyLabel(id);
+        var setGroup = function (on) { group.forEach(function (l) { my.choice[l.id] = on; }); redrawLines(); };
+        return el('li', { class: 'group-head' }, el('strong', null, who), el('span', { class: 'muted' }, ' · ' + n),
+          el('span', { class: 'row', style: 'margin-left:auto' }, my.view === 'open' ? [
+            el('button', { type: 'button', 'aria-label': 'Bifeaza toate liniile pentru ' + who, onclick: function () { setGroup(true); } }, 'Bifeaza'),
+            el('button', { type: 'button', 'aria-label': 'Debifeaza toate liniile pentru ' + who, onclick: function () { setGroup(false); } }, 'Debifeaza')
+          ] : el('button', { type: 'button', 'aria-label': 'Anuleaza rezolvarea tuturor liniilor pentru ' + who, onclick: function () {
+            if (window.confirm('Anulezi rezolvarea pentru ' + n + ' cu „' + who + '”? Liniile redevin de rezolvat.')) undo(group);
+          } }, 'Anuleaza grupul')));
+      }
+      var items = [];
+      shown.forEach(function (l, i) {
+        if (my.order === 'party' && !my.party && (i === 0 || shown[i - 1].party_id !== l.party_id)) items.push(groupHead(l.party_id));
+        if (my.view === 'open') { items.push(openItem(l)); return; }
         var details = l.details ? el('div', { class: 'muted', style: 'overflow-wrap:anywhere' }, String(l.details).replace(/\n/g, ' · ')) : null;
-        return el('li', { style: 'border-top:1px solid var(--line);padding:8px 0' }, el('div', null, lineHead(l)), details,
+        items.push(el('li', { style: 'border-top:1px solid var(--line);padding:8px 0' }, el('div', null, lineHead(l)), details,
           el('div', { class: 'row' }, el('span', null, STATUS[l.status] || l.status),
-            el('button', { type: 'button', 'aria-label': 'Anuleaza rezolvarea liniei din ' + dateText(l.date), onclick: function () { undo([l]); } }, 'Anuleaza')));
+            el('button', { type: 'button', 'aria-label': 'Anuleaza rezolvarea liniei din ' + dateText(l.date), onclick: function () { undo([l]); } }, 'Anuleaza'))));
       });
       ctx.add(holder, items.length ? el('ul', { style: 'list-style:none;padding:0;margin:0' }, items)
         : el('p', { class: 'muted' }, my.view === 'open' ? 'Nicio linie de rezolvat aici.' : 'Nicio linie rezolvata aici.'));
@@ -581,7 +616,7 @@
       countChecked();
 
       return [
-        el('h3', null, 'Liniile'),
+        el('h3', null, '3 · Liniile: ce devine fiecare'),
         el('p', { class: 'muted' }, 'Pentru fiecare linie de rezolvat, aplicatia propune: legarea de o miscare care exista deja (aceeasi suma, data la cel mult ' +
           DAYS + ' zile; o miscare din foaie fara zi scrisa, pusa pe 13, se potriveste cu orice zi din luna ei), mutata atunci pe contul si la data din extras; ' +
           'altfel o miscare noua sau ignorarea, dupa ce ai ales la „Cu cine”. In lunile care exista deja in foaie, miscarile noi sunt propuse nebifate: verifica intai sa nu fie trecute acolo altfel. ' +
@@ -598,7 +633,14 @@
           el('label', null, 'Luna', el('select', { 'aria-label': 'Luna liniilor de rezolvat', onchange: function (ev) { my.month = ev.target.value; refresh(); } },
             [el('option', { value: '' }, 'toate (' + nf0.format(base.length) + ')')].concat(Object.keys(months).sort().map(function (m) {
               return el('option', { value: m, selected: my.month === m || null }, monthText(m) + ' (' + nf0.format(months[m]) + ')');
-            }))))),
+            })))),
+          el('label', null, 'Cu cine', el('select', { 'aria-label': 'Contrapartida liniilor', onchange: function (ev) { my.party = ev.target.value; my.month = ''; refresh(); } },
+            [el('option', { value: '' }, 'toate (' + nf0.format(pre.length) + ')')].concat(Object.keys(byParty).sort(byLabel).map(function (id) {
+              return el('option', { value: id, selected: my.party === id || null }, partyLabel(id) + ' (' + nf0.format(byParty[id]) + ')');
+            })))),
+          el('label', null, 'Ordinea', el('select', { 'aria-label': 'Ordinea liniilor', onchange: function (ev) { my.order = ev.target.value; refresh(); } },
+            el('option', { value: 'date', selected: my.order === 'date' || null }, 'dupa data'),
+            el('option', { value: 'party', selected: my.order === 'party' || null }, 'dupa cine (grupate)')))),
         my.view === 'open' ? summary : null,
         my.view === 'open' ? el('p', { class: 'row' }, applyBtn,
           el('button', { type: 'button', onclick: function () { setAll(true); } }, 'Bifeaza tot'),
@@ -616,9 +658,14 @@
         el('input', { type: 'file', accept: '.xlsx', onchange: function (ev) { readFile(ev.target.files[0]); ev.target.value = ''; } }))
     ];
     if (current) body.push(fileSection());
-    var linesBox = el('div');
-    function redrawLines() { linesBox.textContent = ''; ctx.add(linesBox, linesSection()); }
-    if (data) { body.push(el('h3', null, 'Extrase incarcate'), statementsSection(), partiesSection(), linesBox); redrawLines(); }
+    // cele trei parti (extrasele, contrapartidele, liniile) au fiecare chenarul si fundalul ei, ca sa se vada unde incepe fiecare
+    var linesBox = el('div', { class: 'zone', id: 'extras-linii' });
+    function redrawLines() { linesBox.textContent = ''; var s = linesSection(); linesBox.hidden = !s; ctx.add(linesBox, s); }
+    if (data) {
+      var parts = partiesSection();
+      body.push(el('div', { class: 'zone' }, el('h3', null, '1 · Extrase incarcate'), statementsSection()), parts ? el('div', { class: 'zone' }, parts) : null, linesBox);
+      redrawLines();
+    }
     else if (my.open) { status.textContent = 'Citesc extrasele...'; setTimeout(function () { reload(); }, 0); }
     body.push(status);
 

@@ -88,6 +88,17 @@
         var allAudit = must(await db.from('audit_log').select('wallet_id'), 'jurnal');
         check('nu vede jurnalul altor portofele', allAudit.every(function (t) { return t.wallet_id === wallet; }), allAudit.length);
 
+        // 3b. redenumirea portofelului (bara de sus, portofel.js): doar numele se poate schimba; schimbarea intra in jurnal; apoi numele revine
+        var oldName = mine[0].wallets.name, newName = oldName + ' (redenumit e2e)';
+        var ren = await db.from('wallets').update({ name: newName }).eq('id', wallet).select('id, name');
+        var renKind = await db.from('wallets').update({ kind: 'group' }).eq('id', wallet).select('id');
+        var renAudit = must(await db.from('audit_log').select('action, old_row, new_row').eq('table_name', 'wallets').eq('row_id', wallet).order('id', { ascending: false }).limit(1), 'jurnal redenumire');
+        must(await db.from('wallets').update({ name: oldName }).eq('id', wallet), 'numele inapoi');
+        check('portofelul se poate redenumi (doar numele), iar redenumirea intra in jurnal',
+          !ren.error && ren.data.length === 1 && ren.data[0].name === newName && !!renKind.error &&
+          renAudit.length === 1 && renAudit[0].action === 'update' && renAudit[0].old_row.name === oldName && renAudit[0].new_row.name === newName,
+          (ren.error && ren.error.message) + ' / ' + (renKind.error && renKind.error.code));
+
         // 4. date de pornire
         var cats = must(await db.from('categories').select('id, name, kind').eq('wallet_id', wallet).order('kind').order('sort_order'), 'categorii');
         check('9 categorii de cheltuieli si 9 de venituri', cats.filter(function (c) { return c.kind === 'expense'; }).length === 9 && cats.filter(function (c) { return c.kind === 'income'; }).length === 9, cats.length);

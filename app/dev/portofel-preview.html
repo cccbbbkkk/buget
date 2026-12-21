@@ -229,6 +229,8 @@
         ['select', 'eq', 'is', 'in', 'not', 'order', 'limit', 'range', 'insert', 'update', 'delete', 'single'].forEach(function (m) { q[m] = function () { return q; }; });
         // o eticheta noua (de ex. din „Altfel…” la extrase) primeste un id, ca in baza
         if (table === 'tags') q.insert = function (row) { rows = Object.assign({ id: 't-nou', active: true }, row); return q; };
+        // redenumirea portofelului: baza intoarce randul schimbat
+        if (table === 'wallets') q.update = function (patch) { rows = [Object.assign({ id: 'w' }, patch)]; return q; };
         // intervalul de date se respecta, ca ecranul „Toate miscarile” sa arate doar luna aleasa
         q.gte = function (c, v) { if (c === 'date') rows = rows.filter(function (r) { return r.date >= v; }); return q; };
         q.lt = function (c, v) { if (c === 'date') rows = rows.filter(function (r) { return r.date < v; }); return q; };
@@ -440,6 +442,16 @@
     })();
     if (new URLSearchParams(location.search).has('export')) setTimeout(function () { var s = document.querySelector('#export summary'); s.click(); document.querySelectorAll('section.card').forEach(function (c) { if (c.id !== 'export') c.hidden = true; }); }, 400);
     if (new URLSearchParams(location.search).has('parola')) setTimeout(function () { document.getElementById('btn-password').click(); }, 400);
+    // ?redenumesc (si cu ?grup / ?pontaj): „Redenumeste” din bara de sus, cu un nume nou; bara si mesajul ajung in data-redenumit
+    if (new URLSearchParams(location.search).has('redenumesc')) setTimeout(async function () {
+      var b = [].filter.call(document.querySelectorAll('#portofele button'), function (x) { return x.textContent === 'Redenumeste'; })[0];
+      if (!b) { document.body.setAttribute('data-redenumit', 'fara buton'); return; }
+      b.click();
+      var inp = document.querySelector('#portofele form input'); inp.value = '  Pontaj de lunga durata  ';
+      document.querySelector('#portofele form').requestSubmit();
+      await new Promise(function (r) { setTimeout(r, 300); });
+      document.body.setAttribute('data-redenumit', document.getElementById('portofele').textContent + ' || ' + document.getElementById('message').textContent);
+    }, 900);
     if (new URLSearchParams(location.search).has('import')) {
       setTimeout(function () { Buget.portofel.previewImport(Buget.chelt.analyze(Buget.demo.build()), 'date demonstrative'); document.getElementById('import').scrollIntoView(); }, 300);
     }
@@ -512,6 +524,12 @@
         }
         // &linii=done: liniile rezolvate (cu „Anuleaza”) in locul celor de rezolvat
         if (q.get('linii')) { var lv = document.querySelector('#extras select[aria-label="Liniile aratate"]'); lv.value = q.get('linii'); lv.dispatchEvent(new Event('change')); }
+        // &ordine=party: liniile grupate dupa contrapartida; &cine=<text>: apasa „Liniile…” la prima contrapartida al carei nume contine textul
+        if (q.get('ordine')) { var od = document.querySelector('#extras select[aria-label="Ordinea liniilor"]'); od.value = q.get('ordine'); od.dispatchEvent(new Event('change')); }
+        if (q.get('cine')) {
+          var who = [].filter.call(document.querySelectorAll('#extras button'), function (b) { return /^Arata la/.test(b.getAttribute('aria-label') || '') && b.getAttribute('aria-label').indexOf(q.get('cine')) >= 0; })[0];
+          if (who) who.click();
+        }
         if (q.has('ingust')) document.documentElement.style.width = '375px';
         var sec = document.getElementById('extras');
         document.body.setAttribute('data-extras', sec.querySelector('summary').textContent + ' | ' + sec.querySelectorAll('table').length + ' tabele | ' +

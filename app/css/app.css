@@ -109,6 +109,10 @@ button:disabled { opacity: 0.5; cursor: default; }
 .field.check { flex-direction: row; align-items: center; gap: 8px; grid-column: 1 / -1; }
 .field.check input { width: auto; min-height: 0; }
 .form.boxed { border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; margin-top: 12px; }
+/* parti mari ale unui card (de ex. „Extrase bancare”: extrasele, contrapartidele, liniile), fiecare in chenarul ei */
+.zone { background: var(--page); border: 1px solid var(--line); border-left: 4px solid var(--series); border-radius: var(--radius); padding: 4px 12px 12px; margin-top: 16px; }
+.zone > h3:first-child { margin-top: 10px; }
+li.group-head { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; margin-top: 14px; padding: 6px 8px; background: var(--series-soft); border-radius: 8px; }
 button.chip.toggle { min-height: 32px; padding: 4px 12px; border-radius: 999px; font-size: 14px; }
 button.chip.toggle[aria-pressed="true"] { background: var(--series); border-color: var(--series); color: #ffffff; }
 tr.inactive td { color: var(--text-2); }
