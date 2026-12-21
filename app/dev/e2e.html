@@ -418,6 +418,22 @@
         must(await db.from('transactions').delete().eq('id', sheetTx), 'stergere miscare din foaie');
         must(await db.from('bank_parties').update({ action: null, category_id: null }).eq('id', lExp.party_id), 'contrapartida inapoi');
 
+        // „Altfel…” pe o singura linie (B.extras.custom), cu contrapartida tot de lamurit: cheltuiala cu eticheta si nota,
+        // transfer cu nota; baza le primeste asa cum sunt. Apoi se anuleaza.
+        var cOpts = { accounts: pAccounts, categories: cats, tags: [{ id: tag.id, name: 'Test eticheta', active: true }] };
+        var cExp = B.extras.custom(lExp, { kind: 'expense', category_id: cats[0].id, merchant: 'altfel e2e', note: 'pentru alta gospodarie', tags: [tag.id] }, cOpts);
+        var cTr = B.extras.custom(lTr, { kind: 'transfer', account_id: nAcc.id, note: 'restituire e2e' }, cOpts);
+        var viaCustom = must(await db.rpc('bank_lines_apply', { p_wallet: wallet, p_items: [Object.assign({ line_id: lExp.id }, cExp.item), Object.assign({ line_id: lTr.id }, cTr.item)] }), 'aplicarea alegerilor „Altfel”');
+        var cLines = must(await db.from('bank_lines').select('id, transaction_id').in('id', [lExp.id, lTr.id]), 'liniile alese');
+        var cTx = must(await db.from('transactions').select('id, kind, category_id, merchant, note, account_id, to_account_id, transaction_tags (tag_id)')
+          .in('id', cLines.map(function (l) { return l.transaction_id; })), 'miscarile alese');
+        var cE = cTx.filter(function (t) { return t.kind === 'expense'; })[0] || {}, cT = cTx.filter(function (t) { return t.kind === 'transfer'; })[0] || {};
+        check('extras (altfel): baza primeste alegerea de mana: cheltuiala cu eticheta si nota, transfer cu nota',
+          viaCustom.create === 2 && cE.category_id === cats[0].id && cE.merchant === 'altfel e2e' && cE.note === 'pentru alta gospodarie' &&
+          (cE.transaction_tags || []).length === 1 && cE.transaction_tags[0].tag_id === tag.id &&
+          cT.account_id === bAcc.id && cT.to_account_id === nAcc.id && cT.note === 'restituire e2e', JSON.stringify(viaCustom) + ' / ' + cTx.length);
+        must(await db.rpc('bank_lines_apply', { p_wallet: wallet, p_items: [{ line_id: lExp.id, action: 'reset' }, { line_id: lTr.id, action: 'reset' }] }), 'anularea alegerilor');
+
         // stergerea extrasului: anuleaza ce a ramas (venitul, linia ignorata) si scoate liniile; soldurile revin
         var gone = must(await db.rpc('delete_statement', { p_statement: r1.statement_id }), 'stergere extras');
         var leftLines = await db.from('bank_lines').select('id', { count: 'exact', head: true }).eq('wallet_id', wallet).eq('account_id', bAcc.id);

@@ -763,6 +763,26 @@
         setP('iban:RO00RZBR0000060000000006', { action: 'transfer', account_id: 'eur' });
         var fxp = X.plan({ lines: pick('fx_exchange', -99.5), parties: prt, accounts: accs, categories: [], txs: [], taken: {} });
         check('extras (rezolvare): transferul intre monede nu se face singur', fxp[pick('fx_exchange', -99.5)[0].id].action === null, fxp[pick('fx_exchange', -99.5)[0].id].text);
+        // „Altfel…” pe o singura linie (B.extras.custom): alegerea de mana, verificata, in locul propunerii
+        var cats2 = [{ id: 'c-casa', name: 'Casa', kind: 'expense' }, { id: 'c-sal', name: 'Salariu', kind: 'income' }];
+        var tags2 = [{ id: 'g1', name: 'gospodaria bunicilor', active: true }], co = { accounts: accs, categories: cats2, tags: tags2 };
+        var eLine = pick('direct_debit', -65.4)[0], inLine = pick('payment_order', 5000)[0], outLine = pick('payment_order', -250)[0];
+        var cu1 = X.custom(eLine, { kind: 'expense', category_id: 'c-casa', merchant: ' Furnizor ', note: ' pentru bunici ', tags: ['g1', 'nu-exista'] }, co);
+        check('extras (altfel): cheltuiala aleasa de mana, cu eticheta gospodariei si nota; eticheta necunoscuta se lasa deoparte',
+          cu1.action === 'create' && cu1.custom && cu1.item.tx.kind === 'expense' && cu1.item.tx.category_id === 'c-casa' && cu1.item.tx.merchant === 'Furnizor' &&
+          cu1.item.tx.note === 'pentru bunici' && JSON.stringify(cu1.item.tx.tags) === '["g1"]' && /gospodaria bunicilor/.test(cu1.text) && !cu1.careful, cu1.text);
+        var cu2 = X.custom(outLine, { kind: 'transfer', account_id: 'nea', note: 'restituire' }, co), cu3 = X.custom(inLine, { kind: 'transfer', account_id: 'nea' }, co);
+        check('extras (altfel): transferul are celalalt capat dupa semnul sumei (plata: catre, incasare: din)',
+          cu2.item.tx.to_account_id === 'nea' && !cu2.item.tx.account_id && cu2.item.tx.note === 'restituire' && /catre/.test(cu2.text) &&
+          cu3.item.tx.account_id === 'nea' && !cu3.item.tx.to_account_id && /din/.test(cu3.text), cu2.text + ' / ' + cu3.text);
+        var cuBad = [X.custom(outLine, { kind: 'transfer', account_id: 'acc' }, co), X.custom(outLine, { kind: 'transfer', account_id: 'eur' }, co),
+          X.custom(outLine, { kind: 'transfer' }, co), X.custom(outLine, { kind: 'expense', category_id: 'c-sal' }, co), X.custom(outLine, { kind: 'link' }, co)];
+        check('extras (altfel): refuzate cu mesaj: chiar contul extrasului, alta moneda, fara cont, categorie de alt fel, fel necunoscut',
+          cuBad.every(function (r) { return r.error && !r.action; }) && /EUR/.test(cuBad[1].error), cuBad.map(function (r) { return r.error; }).join(' | '));
+        var cuRet = X.custom(inLine, { kind: 'expense' }, co), cuMin = X.custom(outLine, { kind: 'income', category_id: 'c-sal' }, co), cuIgn = X.custom(outLine, { kind: 'ignore' }, co);
+        check('extras (altfel): incasare facuta cheltuiala = retur; plata facuta venit = venit cu minus; ignorare',
+          /retur/.test(cuRet.text) && cuRet.item.tx.category_id === null && /venit cu minus/.test(cuMin.text) && cuIgn.action === 'ignore' && cuIgn.item.action === 'ignore',
+          cuRet.text + ' / ' + cuMin.text + ' / ' + cuIgn.text);
         check('extras: datele pentru baza trec prin JSON fara pierderi', JSON.stringify(JSON.parse(JSON.stringify(pl))) === JSON.stringify(pl) &&
           new Set(pl.lines.map(function (l) { return l.fingerprint; })).size === pl.lines.length);
 

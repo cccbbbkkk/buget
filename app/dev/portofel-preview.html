@@ -227,6 +227,8 @@
         var rows = data[table] || [];
         var q = { then: function (ok) { return Promise.resolve({ data: rows, error: null }).then(ok); } };
         ['select', 'eq', 'is', 'in', 'not', 'order', 'limit', 'range', 'insert', 'update', 'delete', 'single'].forEach(function (m) { q[m] = function () { return q; }; });
+        // o eticheta noua (de ex. din „Altfel…” la extrase) primeste un id, ca in baza
+        if (table === 'tags') q.insert = function (row) { rows = Object.assign({ id: 't-nou', active: true }, row); return q; };
         // intervalul de date se respecta, ca ecranul „Toate miscarile” sa arate doar luna aleasa
         q.gte = function (c, v) { if (c === 'date') rows = rows.filter(function (r) { return r.date >= v; }); return q; };
         q.lt = function (c, v) { if (c === 'date') rows = rows.filter(function (r) { return r.date < v; }); return q; };
@@ -477,6 +479,31 @@
           var s = document.querySelector('#extras select[aria-label="Luna liniilor afisate"]'); s.value = q.get('luna'); s.dispatchEvent(new Event('change'));
         }
         if (q.get('filtru')) { var f = document.querySelector('#extras select[aria-label="Ce contrapartide se arata"]'); f.value = q.get('filtru'); f.dispatchEvent(new Event('change')); }
+        // &altfel: „Altfel…” pe primele doua linii de rezolvat: prima devine transfer cu „Plic acasa”, cu nota; a doua cheltuiala
+        // „Cadouri” cu eticheta „gospodaria bunicilor” si o eticheta noua; a treia deschide formularul si il lasa deschis. Se ascunde
+        // tot ce e deasupra liniilor, ca liniile sa intre in captura; o eroare ajunge in data-eroare.
+        if (q.has('altfel')) {
+          try {
+          var tick = function () { return new Promise(function (r) { setTimeout(r, 50); }); };
+          var setv = function (node, v) { node.value = v; node.dispatchEvent(new Event(node.tagName === 'SELECT' ? 'change' : 'input')); };
+          var nth = function (i) { return document.querySelectorAll('#extras li[data-line]')[i]; };
+          var other = function (li) { return [].filter.call(li.querySelectorAll('button'), function (b) { return /^(Altfel|Schimba)/.test(b.textContent); })[0]; };
+          var use = function (li) { [].filter.call(li.querySelectorAll('button'), function (b) { return b.textContent === 'Foloseste'; })[0].click(); };
+          other(nth(0)).click(); await tick();
+          setv(nth(0).querySelector('select'), 'transfer'); await tick();
+          setv(nth(0).querySelectorAll('select')[1], 'a2');
+          setv(nth(0).querySelector('input[type="text"]'), 'restituire imprumut');
+          use(nth(0)); await tick();
+          other(nth(1)).click(); await tick();
+          setv(nth(1).querySelector('select'), 'expense'); await tick();
+          setv(nth(1).querySelectorAll('select')[1], 'c3');
+          nth(1).querySelector('button.chip.toggle').click();
+          setv(nth(1).querySelector('input[aria-label="Eticheta noua"]'), 'gospodaria vecinului');
+          use(nth(1)); await new Promise(function (r) { setTimeout(r, 300); });
+          other(nth(2)).click(); await tick();
+          var lb = nth(0).closest('#extras details > div'); [].forEach.call(lb.parentNode.children, function (c) { if (c !== lb && c.tagName !== 'SUMMARY') c.hidden = true; });
+          } catch (e) { document.body.setAttribute('data-eroare', e.message + ' ' + e.stack); }
+        }
         // &aplic: apasa „Aplica propunerile bifate”; ce s-a trimis bazei si mesajul ajung in data-aplicat
         if (q.has('aplic')) {
           [].filter.call(document.querySelectorAll('#extras button.primary'), function (b) { return /^Aplica/.test(b.textContent); })[0].click();

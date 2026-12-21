@@ -521,8 +521,39 @@
     return out;
   }
 
+  // Alegerea facuta de mana pentru o singura linie („Altfel…”), in locul propunerii; contrapartida ramane cum era.
+  // ch: { kind: 'expense'|'income'|'transfer'|'ignore', category_id, account_id (celalalt cont, la transfer), merchant, note, tags: [id] }
+  // o: { accounts, categories, tags }. Intoarce ca plan(): { action, item, text, custom: true }, sau { error } daca alegerea nu se poate face.
+  var CUSTOM_KINDS = { expense: 1, income: 1, transfer: 1, ignore: 1 };
+  function custom(l, ch, o) {
+    var find = function (list, id) { return (list || []).filter(function (x) { return x.id === id; })[0] || null; };
+    var c = Math.round(Number(l.amount) * 100), text = function (s) { return String(s || '').trim(); };
+    if (!ch || !CUSTOM_KINDS[ch.kind]) return { error: 'Alege ce este linia.' };
+    if (ch.kind === 'ignore') return { action: 'ignore', custom: true, item: { action: 'ignore' }, text: 'Ales de tine: se ignora' };
+    var note = text(ch.note).slice(0, 500) || null;
+    if (ch.kind === 'transfer') {
+      var other = find(o.accounts, ch.account_id), mine = find(o.accounts, l.account_id);
+      if (!other) return { error: 'Alege contul de la celalalt capat al transferului.' };
+      if (other.id === l.account_id) return { error: 'Celalalt capat nu poate fi chiar contul extrasului.' };
+      if (mine && other.currency !== mine.currency) return { error: 'Transfer intre ' + mine.currency + ' si ' + other.currency + ': suma din cealalta moneda nu e in extras; deocamdata se face de mana, in portofel.' };
+      var tr = c < 0 ? { kind: 'transfer', to_account_id: other.id } : { kind: 'transfer', account_id: other.id };
+      if (note) tr.note = note;
+      return { action: 'create', custom: true, item: { action: 'create', tx: tr },
+        text: 'Ales de tine: transfer nou ' + (c < 0 ? 'catre' : 'din') + ' „' + other.name + '”' + (note ? ' · ' + note : '') };
+    }
+    var cat = ch.category_id ? find(o.categories, ch.category_id) : null;
+    if (ch.category_id && (!cat || cat.kind !== ch.kind)) return { error: 'Categoria aleasa nu este de ' + (ch.kind === 'expense' ? 'cheltuieli.' : 'venituri.') };
+    var tags = (ch.tags || []).filter(function (id) { return find(o.tags, id); });
+    var tx = { kind: ch.kind, category_id: cat ? cat.id : null, merchant: text(ch.merchant).slice(0, 200) || null, note: note, tags: tags };
+    var retur = (ch.kind === 'expense') === (c > 0);
+    return { action: 'create', custom: true, item: { action: 'create', tx: tx },
+      text: 'Ales de tine: ' + (ch.kind === 'expense' ? (retur ? 'retur (cheltuiala cu minus)' : 'cheltuiala noua') : (retur ? 'venit cu minus' : 'venit nou')) +
+        ' · ' + (cat ? cat.name : 'fara categorie') + (tx.merchant ? ' · ' + tx.merchant : '') +
+        (tags.length ? ' · etichete: ' + tags.map(function (id) { return find(o.tags, id).name; }).join(', ') : '') + (note ? ' · ' + note : '') };
+  }
+
   B.extras = {
-    plan: plan, UNKNOWN_DAY: UNKNOWN_DAY,
+    plan: plan, custom: custom, UNKNOWN_DAY: UNKNOWN_DAY,
     read: read, parse: parse, detect: detect, analyze: analyze, payload: payload, partyRole: partyRole, toCents: toCents, toIsoDate: toIsoDate,
     looksLikeHolder: looksLikeHolder, looksLikeCompany: looksLikeCompany, KIND_NAMES: KIND_NAMES
   };

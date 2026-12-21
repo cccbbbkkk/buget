@@ -5,7 +5,8 @@
 //   3. Contrapartidele (cu cine faci plati, fiecare o singura data) primesc ce inseamna: cheltuiala, venit, transfer catre
 //      un cont din portofel, de ignorat; gol = de lamurit.
 //   4. Liniile se rezolva dupa propunerile din B.extras.plan: legare de o miscare existenta (de ex. din foaie), altfel ce
-//      spune contrapartida. Se aplica doar ce e bifat; orice rezolvare se poate anula.
+//      spune contrapartida; „Altfel…” alege pentru o singura linie altceva (B.extras.custom). Se aplica doar ce e bifat;
+//      orice rezolvare se poate anula.
 // Extrasele incarcate se pot sterge; stergerea anuleaza tot ce s-a facut din liniile lor.
 (function (B) {
   'use strict';
@@ -368,6 +369,12 @@
       data.parties.forEach(function (p) { parties[p.id] = p; });
       my.view = my.view || 'open';
       my.choice = my.choice || {}; // linie -> bifata / debifata de mana; altfel bifate sunt propunerile fara „verifica”
+      my.custom = my.custom || {}; // linie -> alegerea „Altfel…” (B.extras.custom), tinuta pana se aplica sau se inchide pagina
+      var cOpts = { accounts: accounts, categories: ctx.state.categories, tags: ctx.state.tags || [] };
+      var planOf = function (l) {
+        var r = my.custom[l.id] ? X.custom(l, my.custom[l.id], cOpts) : null;
+        return r && !r.error ? r : plans[l.id];
+      };
       if (my.stmt && !data.statements.some(function (s) { return s.id === my.stmt; })) my.stmt = '';
       var stmtOk = function (l) { return !my.stmt || l.statement_id === my.stmt; };
       var inView = function (l) { return my.view === 'open' ? l.status === 'new' : l.status !== 'new'; };
@@ -377,7 +384,7 @@
       if (my.month && !months[my.month]) my.month = '';
       var list = base.filter(function (l) { return !my.month || l.date.slice(0, 7) === my.month; });
       var checked = function (l) {
-        var pr = plans[l.id];
+        var pr = planOf(l);
         if (my.view !== 'open' || !pr || !pr.action) return false;
         return l.id in my.choice ? my.choice[l.id] : !pr.careful;
       };
@@ -404,8 +411,9 @@
         await reload(done(total));
       }
       function applyChecked() {
-        var items = list.filter(checked).map(function (l) { return Object.assign({ line_id: l.id }, plans[l.id].item); });
+        var items = list.filter(checked).map(function (l) { return Object.assign({ line_id: l.id }, planOf(l).item); });
         send(items, function (t) {
+          items.forEach(function (it) { delete my.custom[it.line_id]; delete my.choice[it.line_id]; });
           var parts = [];
           if (t.create) parts.push(t.create === 1 ? '1 miscare noua' : nf0.format(t.create) + ' miscari noi');
           if (t.link) parts.push(t.link === 1 ? '1 legata de o miscare existenta' : nf0.format(t.link) + ' legate de miscari existente');
@@ -432,29 +440,141 @@
           ' · ' + (l.party_name || (p && p.name) || '-'),
           el('span', { class: 'muted' }, ' · ' + (X.KIND_NAMES[l.kind] || l.kind) + (my.stmt ? '' : ' · ' + accountName(l.account_id)))];
       }
-      var shown = list.slice(0, SHOW_MAX);
-      var items = shown.map(function (l) {
-        var details = l.details ? el('div', { class: 'muted', style: 'overflow-wrap:anywhere' }, String(l.details).replace(/\n/g, ' · ')) : null;
-        if (my.view !== 'open') {
-          return el('li', { style: 'border-top:1px solid var(--line);padding:8px 0' }, el('div', null, lineHead(l)), details,
-            el('div', { class: 'row' }, el('span', null, STATUS[l.status] || l.status),
-              el('button', { type: 'button', 'aria-label': 'Anuleaza rezolvarea liniei din ' + dateText(l.date), onclick: function () { undo([l]); } }, 'Anuleaza')));
+      // „Altfel…”: ce devine o singura linie, in locul propunerii (felul, categoria, contul, etichetele, nota).
+      // Valorile de pornire vin din propunere; „Foloseste” verifica alegerea (B.extras.custom) si o bifeaza.
+      function otherForm(l, pr, done) {
+        var c = cents(l.amount), prev = my.custom[l.id], t0 = (pr && pr.item && pr.item.tx) || (pr && pr.tx) || {};
+        var d = prev ? Object.assign({}, prev, { tags: (prev.tags || []).slice(), newTag: '' }) : {
+          kind: pr && pr.action === 'ignore' ? 'ignore' : t0.kind || (c < 0 ? 'expense' : 'income'),
+          category_id: t0.category_id || '', merchant: t0.merchant || l.party_name || '', note: t0.note || '',
+          account_id: t0.kind === 'transfer' ? ((c < 0 ? t0.to_account_id : t0.account_id) || '') : '',
+          tags: (t0.tags || []).slice(), newTag: ''
+        };
+        if (d.account_id === l.account_id) d.account_id = '';
+        var box = el('div', { style: 'border:1px solid var(--line);border-radius:8px;padding:8px;margin-top:6px;max-width:560px' });
+        var err = el('p', { class: 'status bad', role: 'alert' });
+        var input = function (label, key, attrs) {
+          return el('label', { class: 'field' }, label, el('input', Object.assign({ type: 'text', value: d[key] || '',
+            oninput: function (ev) { d[key] = ev.target.value; } }, attrs || {})));
+        };
+        async function use() {
+          err.textContent = '';
+          var tags = d.tags.slice(), typed = String(d.newTag || '').trim();
+          if ((d.kind === 'expense' || d.kind === 'income') && typed) {
+            var known = (ctx.state.tags || []).filter(function (t) { return t.name.toLowerCase() === typed.toLowerCase(); })[0];
+            if (known) { if (tags.indexOf(known.id) < 0) tags.push(known.id); }
+            else {
+              var res = await ctx.db.from('tags').insert({ wallet_id: w, name: typed }).select('id, name, active').single();
+              if (res.error) { err.textContent = 'Eticheta noua nu s-a facut: ' + ctx.explain(res.error); return; }
+              ctx.state.tags.push(res.data);
+              tags.push(res.data.id);
+            }
+          }
+          var ch = { kind: d.kind, category_id: d.category_id || null, account_id: d.account_id || null, merchant: d.merchant, note: d.note,
+            tags: d.kind === 'expense' || d.kind === 'income' ? tags : [] };
+          var r = X.custom(l, ch, cOpts);
+          if (r.error) { err.textContent = r.error; return; }
+          my.custom[l.id] = ch;
+          my.choice[l.id] = true;
+          done();
         }
-        var pr = plans[l.id] || { action: null, text: '-' };
+        function fill() {
+          box.textContent = '';
+          var kinds = [['expense', 'Cheltuiala'], ['income', 'Venit'],
+            ['transfer', c < 0 ? 'Transfer catre un cont din portofel' : 'Transfer dintr-un cont din portofel'], ['ignore', 'De ignorat']];
+          ctx.add(box, el('label', { class: 'field' }, 'Ce este linia', el('select', { onchange: function (ev) {
+            d.kind = ev.target.value;
+            if (d.kind !== 'expense' && d.kind !== 'income') d.category_id = '';
+            else if (d.category_id && !ctx.state.categories.some(function (x) { return x.id === d.category_id && x.kind === d.kind; })) d.category_id = '';
+            fill();
+          } }, kinds.map(function (k) { return el('option', { value: k[0], selected: d.kind === k[0] || null }, k[1]); }))));
+          if (d.kind === 'expense' || d.kind === 'income') {
+            var cats = ctx.state.categories.filter(function (x) { return x.kind === d.kind && (x.active || x.id === d.category_id); });
+            ctx.add(box, el('label', { class: 'field' }, 'Categoria', el('select', { onchange: function (ev) { d.category_id = ev.target.value; } },
+              [el('option', { value: '' }, '— fara categorie —')].concat(cats.map(function (x) {
+                return el('option', { value: x.id, selected: x.id === d.category_id || null }, x.name);
+              })))));
+            ctx.add(box, input(d.kind === 'expense' ? 'Comerciant / cui' : 'De la cine', 'merchant'));
+            var tags = (ctx.state.tags || []).filter(function (t) { return t.active || d.tags.indexOf(t.id) >= 0; });
+            ctx.add(box, el('div', { class: 'field' }, el('span', null, 'Etichete (de ex. gospodaria pentru care s-a platit)'),
+              tags.length ? el('div', { class: 'chips' }, tags.map(function (t) {
+                var b = el('button', { type: 'button', class: 'chip toggle', 'aria-pressed': d.tags.indexOf(t.id) >= 0 ? 'true' : 'false', onclick: function () {
+                  var i = d.tags.indexOf(t.id);
+                  if (i >= 0) d.tags.splice(i, 1); else d.tags.push(t.id);
+                  b.setAttribute('aria-pressed', i >= 0 ? 'false' : 'true');
+                } }, t.name);
+                return b;
+              })) : null,
+              el('input', { type: 'text', value: d.newTag, placeholder: 'eticheta noua', 'aria-label': 'Eticheta noua', oninput: function (ev) { d.newTag = ev.target.value; } })));
+          } else if (d.kind === 'transfer') {
+            var mine = accounts.filter(function (a) { return a.id === l.account_id; })[0];
+            ctx.add(box, el('label', { class: 'field' }, c < 0 ? 'Catre contul' : 'Din contul', el('select', { onchange: function (ev) { d.account_id = ev.target.value; } },
+              [el('option', { value: '' }, '— alege contul —')].concat(accounts.filter(function (a) { return a.id !== l.account_id; }).map(function (a) {
+                return el('option', { value: a.id, selected: a.id === d.account_id || null }, a.name + ' (' + a.currency + ')' + (mine && a.currency !== mine.currency ? ' – alta moneda' : ''));
+              })))));
+            ctx.add(box, el('p', { class: 'muted' }, 'Un imprumut dat si restituirea lui primita (sau un imprumut primit si restituirea lui data) sunt ' +
+              'transferuri cu acelasi cont de imprumuturi; directia o da semnul sumei. Spune in nota ce a fost.'));
+          }
+          if (d.kind !== 'ignore') ctx.add(box, input('Nota', 'note'));
+          ctx.add(box, [err, el('div', { class: 'row' },
+            el('button', { type: 'button', onclick: use }, 'Foloseste'),
+            el('button', { type: 'button', onclick: function () { done(true); } }, 'Renunta'))]);
+        }
+        fill();
+        return box;
+      }
+
+      function openItem(l) {
+        var pr = planOf(l) || { action: null, text: '-' }, mine = !!pr.custom;
+        var details = l.details ? el('div', { class: 'muted', style: 'overflow-wrap:anywhere' }, String(l.details).replace(/\n/g, ' · ')) : null;
         var box = pr.action ? el('input', { type: 'checkbox', checked: checked(l) || null, 'aria-label': 'Aplica propunerea pentru linia din ' + dateText(l.date),
           onchange: function (ev) { my.choice[l.id] = ev.target.checked; countChecked(); } }) : null;
-        return el('li', { style: 'border-top:1px solid var(--line);padding:8px 0' },
+        var formBox = el('div'), li;
+        var again = function () { var n = openItem(l); li.replaceWith(n); countChecked(); summarize(); };
+        var other = el('button', { type: 'button', 'aria-expanded': 'false', 'aria-label': (mine ? 'Schimba alegerea' : 'Altfel') + ' pentru linia din ' + dateText(l.date),
+          onclick: function () {
+            var open = !!formBox.firstChild;
+            formBox.textContent = '';
+            other.setAttribute('aria-expanded', open ? 'false' : 'true');
+            if (!open) ctx.add(formBox, otherForm(l, pr, function (cancel) {
+              if (cancel) { formBox.textContent = ''; other.setAttribute('aria-expanded', 'false'); other.focus(); } else again();
+            }));
+          } }, mine ? 'Schimba alegerea' : 'Altfel…');
+        li = el('li', { style: 'border-top:1px solid var(--line);padding:8px 0', 'data-line': l.id },
           el('div', null, lineHead(l)), details,
-          el('label', { class: 'row', style: 'align-items:flex-start;flex-wrap:nowrap' }, box,
-            el('span', { class: pr.action ? null : 'muted', style: pr.action === 'link' ? 'font-weight:600' : null }, pr.text)));
+          el('div', { class: 'row', style: 'align-items:flex-start;justify-content:space-between' },
+            el('label', { class: 'row', style: 'align-items:flex-start;flex-wrap:nowrap;flex:1 1 280px;margin:0;font-size:inherit;color:inherit' }, box,
+              el('span', { class: pr.action ? null : 'muted', style: pr.action === 'link' || mine ? 'font-weight:600' : null }, pr.text)),
+            el('span', { class: 'row', style: 'flex:0 0 auto;margin:0' }, other,
+              mine ? el('button', { type: 'button', onclick: function () { delete my.custom[l.id]; delete my.choice[l.id]; again(); } }, 'Inapoi la propunere') : null)),
+          formBox);
+        return li;
+      }
+
+      var shown = list.slice(0, SHOW_MAX);
+      var items = shown.map(function (l) {
+        if (my.view === 'open') return openItem(l);
+        var details = l.details ? el('div', { class: 'muted', style: 'overflow-wrap:anywhere' }, String(l.details).replace(/\n/g, ' · ')) : null;
+        return el('li', { style: 'border-top:1px solid var(--line);padding:8px 0' }, el('div', null, lineHead(l)), details,
+          el('div', { class: 'row' }, el('span', null, STATUS[l.status] || l.status),
+            el('button', { type: 'button', 'aria-label': 'Anuleaza rezolvarea liniei din ' + dateText(l.date), onclick: function () { undo([l]); } }, 'Anuleaza')));
       });
       ctx.add(holder, items.length ? el('ul', { style: 'list-style:none;padding:0;margin:0' }, items)
         : el('p', { class: 'muted' }, my.view === 'open' ? 'Nicio linie de rezolvat aici.' : 'Nicio linie rezolvata aici.'));
       if (list.length > SHOW_MAX) ctx.add(holder, el('p', { class: 'note' }, 'Se arata primele ' + nf0.format(SHOW_MAX) + ' din ' + nf0.format(list.length) +
         ' linii; alege o luna ca sa le vezi pe toate. „Aplica” se refera doar la cele aratate.'));
 
-      var sum = { link: 0, create: 0, ignore: 0, none: 0, careful: 0 };
-      if (my.view === 'open') list.forEach(function (l) { var pr = plans[l.id] || {}; sum[pr.action || 'none']++; if (pr.careful) sum.careful++; });
+      var whole = list, summary = el('p');
+      function summarize() {
+        if (my.view !== 'open') return;
+        var sum = { link: 0, create: 0, ignore: 0, none: 0, careful: 0, custom: 0 };
+        whole.forEach(function (l) { var pr = planOf(l) || {}; sum[pr.action || 'none']++; if (pr.careful) sum.careful++; if (pr.custom) sum.custom++; });
+        summary.textContent = nf0.format(whole.length) + ' linii: ' +
+          nf0.format(sum.link) + ' se leaga de miscari existente, ' + nf0.format(sum.create) + ' devin miscari noi, ' + nf0.format(sum.ignore) + ' se ignora, ' +
+          nf0.format(sum.none) + ' asteapta lamurirea contrapartidei' + (sum.careful ? '; ' + nf0.format(sum.careful) + ' dintre miscarile noi sunt in luni din foaie si sunt nebifate' : '') +
+          (sum.custom ? '; ' + (sum.custom === 1 ? 'una e aleasa' : nf0.format(sum.custom) + ' sunt alese') + ' de tine cu „Altfel…”' : '') + '.';
+      }
+      summarize();
       var refresh = redrawLines;
       var setAll = function (on) { shown.forEach(function (l) { my.choice[l.id] = on; }); refresh(); };
       list = shown; // „Aplica” lucreaza doar pe liniile aratate
@@ -464,7 +584,10 @@
         el('h3', null, 'Liniile'),
         el('p', { class: 'muted' }, 'Pentru fiecare linie de rezolvat, aplicatia propune: legarea de o miscare care exista deja (aceeasi suma, data la cel mult ' +
           DAYS + ' zile; o miscare din foaie fara zi scrisa, pusa pe 13, se potriveste cu orice zi din luna ei), mutata atunci pe contul si la data din extras; ' +
-          'altfel o miscare noua sau ignorarea, dupa ce ai ales la „Cu cine”. In lunile care exista deja in foaie, miscarile noi sunt propuse nebifate: verifica intai sa nu fie trecute acolo altfel. Se aplica doar ce bifezi; orice rezolvare se poate anula.'),
+          'altfel o miscare noua sau ignorarea, dupa ce ai ales la „Cu cine”. In lunile care exista deja in foaie, miscarile noi sunt propuse nebifate: verifica intai sa nu fie trecute acolo altfel. ' +
+          'Cu „Altfel…” alegi pentru o singura linie altceva decat propunerea (de exemplu o factura platita pentru alta gospodarie, cu eticheta ei, ' +
+          'sau o plata catre o persoana care e de fapt o restituire); contrapartida ramane cum era, iar alegerea se tine pana aplici sau inchizi pagina. ' +
+          'Se aplica doar ce bifezi; orice rezolvare se poate anula.'),
         el('div', { class: 'filters' },
           el('label', null, 'Arata', el('select', { 'aria-label': 'Liniile aratate', onchange: function (ev) { my.view = ev.target.value; my.month = ''; refresh(); } },
             el('option', { value: 'open', selected: my.view === 'open' || null }, 'de rezolvat'), el('option', { value: 'done', selected: my.view === 'done' || null }, 'rezolvate'))),
@@ -476,9 +599,7 @@
             [el('option', { value: '' }, 'toate (' + nf0.format(base.length) + ')')].concat(Object.keys(months).sort().map(function (m) {
               return el('option', { value: m, selected: my.month === m || null }, monthText(m) + ' (' + nf0.format(months[m]) + ')');
             }))))),
-        my.view === 'open' ? el('p', null, nf0.format(base.filter(function (l) { return !my.month || l.date.slice(0, 7) === my.month; }).length) + ' linii: ' +
-          nf0.format(sum.link) + ' se leaga de miscari existente, ' + nf0.format(sum.create) + ' devin miscari noi, ' + nf0.format(sum.ignore) + ' se ignora, ' +
-          nf0.format(sum.none) + ' asteapta lamurirea contrapartidei' + (sum.careful ? '; ' + nf0.format(sum.careful) + ' dintre miscarile noi sunt in luni din foaie si sunt nebifate' : '') + '.') : null,
+        my.view === 'open' ? summary : null,
         my.view === 'open' ? el('p', { class: 'row' }, applyBtn,
           el('button', { type: 'button', onclick: function () { setAll(true); } }, 'Bifeaza tot'),
           el('button', { type: 'button', onclick: function () { setAll(false); } }, 'Debifeaza tot')) : null,
