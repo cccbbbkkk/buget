@@ -266,6 +266,8 @@
   <script src="../js/formula.js"></script>
   <script src="../js/chelt.js"></script>
   <script src="../js/import.js"></script>
+  <script src="../js/extras.js"></script>
+  <script src="../js/extrasview.js"></script>
   <script src="../js/xlsxwrite.js"></script>
   <script src="../js/export.js"></script>
   <script src="../js/exportgrup.js"></script>
@@ -418,6 +420,20 @@
     if (new URLSearchParams(location.search).has('import')) {
       setTimeout(function () { Buget.portofel.previewImport(Buget.chelt.analyze(Buget.demo.build()), 'date demonstrative'); document.getElementById('import').scrollIntoView(); }, 300);
     }
+    // ?extras: cardul „Extras bancar” pe extrasul inventat din js/demo.js; ?extras=<cale> pe un fisier ales (local, de ex.
+    // ../../data/private/...); &luna=AAAA-LL alege luna liniilor; &ingust = latime de telefon. Celelalte carduri se ascund.
+    (function () {
+      var q = new URLSearchParams(location.search);
+      if (!q.has('extras') || q.has('grup') || q.has('pontaj')) return;
+      setTimeout(async function () {
+        var path = q.get('extras'), name = path ? decodeURIComponent(path.slice(path.lastIndexOf('/') + 1)) : 'extras-demo.xlsx';
+        var buf = path ? await (await fetch(path)).arrayBuffer() : await Buget.demo.statement();
+        Buget.portofel.previewStatement(await Buget.extras.read(buf), name);
+        document.querySelectorAll('section.card').forEach(function (c) { if (c.id !== 'extras') c.hidden = true; });
+        if (q.get('luna')) { var s = document.querySelector('#extras select'); s.value = q.get('luna'); s.dispatchEvent(new Event('change')); }
+        if (q.has('ingust')) document.documentElement.style.width = '375px';
+      }, 400);
+    })();
     if (new URLSearchParams(location.search).has('venit')) {
       setTimeout(function () { var t = document.querySelectorAll('#cheltuiala .tabs button'); if (t.length) t[1].click(); }, 300);
     }

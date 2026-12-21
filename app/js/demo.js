@@ -135,5 +135,69 @@
       maxRow: maxRow, maxCol: maxCol, formulaCount: formulaCount };
   }
 
-  B.demo = { build: build };
+
+  // Extras de cont Raiffeisen inventat (nume si IBAN-uri fictive), scris ca exportul bancii: text in celule (inlineStr),
+  // titluri pe doua randuri, sumele din antet ca text, cele din linii ca numere. Intoarce ArrayBuffer-ul fisierului xlsx.
+  // opts.badDebit: rulajul debitor din antet gresit cu un ban (pentru verificarea totalurilor).
+  async function statement(opts) {
+    opts = opts || {};
+    var esc = function (s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); };
+    var cellXml = function (ref, v) {
+      return typeof v === 'number' ? '<c r="' + ref + '" s="13" t="n"><v>' + v + '</v></c>'
+        : '<c r="' + ref + '" s="2" t="inlineStr"><is><t xml:space="preserve">' + esc(v) + '</t></is></c>';
+    };
+    var rows = [], add = function (r, cells) {
+      rows.push('<row r="' + r + '">\n' + Object.keys(cells).map(function (c) { return cellXml(c + r, cells[c]); }).join('') + '</row>');
+    };
+    var CARD = 'Card nr. XXXX XXXX XXXX 0000';
+    // [inregistrare, tranzactie, debit, credit, contraparte, banca, IBAN, descriere]
+    var L = [
+      ['01/04/2024', '01/04/2024', null, 5000, 'FIRMA EXEMPLU SA', 'RAIFFEISEN BANK S.A.', 'RO00RZBR0000060000000001', 'OPIB/123 |Plata salariu'],
+      ['02/04/2024', '02/04/2024', 120.5, null, '', '', '', 'MAGAZIN TEST BUCURESTI |' + CARD + ' |Data utilizarii cardului 31/03/2024'],
+      ['03/04/2024', '03/04/2024', 14.97, null, '', '', '', 'UBER *TRIP HELP.UBER.COM |' + CARD + ' |Valoare in EUR 3.01 |1 EUR = 4.9734 RON |Data utilizarii cardului 1/04/2024'],
+      ['05/04/2024', '05/04/2024', 900, null, '', '', '', 'FERMA TEST ROMAN |' + CARD + ' |Data utilizarii cardului 4/04/2024'],
+      ['05/04/2024', '05/04/2024', 900, null, '', '', '', 'FERMA TEST ROMAN |' + CARD + ' |Data utilizarii cardului 4/04/2024'],
+      ['09/04/2024', '09/04/2024', 300, null, 'ION POPESCU', 'RAIFFEISEN BANK S.A.', 'RO00RZBR0000060000000002', 'Rambursare credit card'],
+      ['10/04/2024', '10/04/2024', 200, null, '', '', '', 'ATM AG. TEST BUCURESTI |' + CARD + ' |Data utilizarii cardului 10/04/2024'],
+      ['11/04/2024', '11/04/2024', null, 700, '', '', '', 'MFMA0000 Ag. Test |' + CARD + ' |Depunere numerar MFM |Data utilizarii cardului 11/04/2024'],
+      ['12/04/2024', '12/04/2024', 65.4, null, 'FURNIZOR ENERGIE SA', 'RAIFFEISEN BANK S.A.', 'RO00RZBR0000060000000003', 'DirectDebit FURNIZOR ENERGIE SA |123 456'],
+      ['15/04/2024', '15/04/2024', null, 12.34, 'ION POPESCU', 'RAIFFEISEN BANK S.A.', 'RO00RZBR0000000000000004', 'DOB.DEP 30-000000000004'],
+      ['15/04/2024', '15/04/2024', null, 1000, 'ION POPESCU', 'RAIFFEISEN BANK S.A.', 'RO00RZBR0000000000000004', 'CAP.DEP 30-000000000004'],
+      ['16/04/2024', '16/04/2024', 1000, null, 'ION POPESCU', 'RAIFFEISEN BANK S.A.', '', 'RO00RZBR0000000000000005 |IB ALIMENTARE DEPOZIT'],
+      ['17/04/2024', '17/04/2024', 99.5, null, 'ION POPESCU', 'RAIFFEISEN BANK S.A.', 'RO00RZBR0000060000000006', 'Schimb valutar EUR/RON |Rata schimb = 4.9766 |Schimb valutar'],
+      ['18/04/2024', '18/04/2024', 250, null, 'MARIA POPESCU', 'ALTA BANCA S.A.', 'RO00ABCD0000000000000007', 'OPINS/1 |pt tata']
+    ];
+    var deb = 0, cre = 0;
+    L.forEach(function (l) { deb += Math.round((l[2] || 0) * 100); cre += Math.round((l[3] || 0) * 100); });
+    var open = 10000, money = function (c) { return (c / 100).toFixed(2); };
+    add(1, { A: 'Perioada:', B: 'de la 01/04/2024 la 30/04/2024' });
+    add(2, { A: 'Data generare extras:', B: '21.12.2026' });
+    add(6, { A: 'Nume client:', B: 'ION POPESCU' });
+    add(9, { A: 'Cod BIC Raiffeisen Bank:', B: 'RZBRROBU' });
+    add(12, { A: 'Cod IBAN:', B: 'RO00RZBR0000060000000000', C: 'Tip cont:', D: 'curent', E: 'Valuta:', F: 'LEI' });
+    add(14, { A: 'Sold initial', B: 'Rulaj debitor', C: 'Rulaj creditor', D: 'Sold final' });
+    add(15, { A: money(open), B: opts.badDebit ? money(deb + 1) : money(deb), C: money(cre), D: money(open - deb + cre + (opts.badDebit ? -1 : 0)) });
+    add(17, { A: 'Data inregistrare', B: 'Data tranzactiei', C: 'Suma debit', D: 'Suma credit', E: 'Nr. OP', F: 'Cod fiscal beneficiar',
+      G: 'Ordonator final', H: 'Beneficiar final', I: 'Nume/Denumire \n ordonator/beneficiar', J: 'Denumire Banca \nordonator/ beneficiar',
+      K: 'Nr. cont in/din care se \n efectueaza tranzactiile', L: 'Descrierea tranzactiei' });
+    L.forEach(function (l, i) {
+      var c = { A: l[0], B: l[1], L: l[7] };
+      if (l[2] !== null) c.C = l[2];
+      if (l[3] !== null) c.D = l[3];
+      if (l[4]) { c.E = '1'; c.I = l[4]; c.J = l[5]; }
+      if (l[6]) c.K = l[6];
+      add(19 + i, c);
+    });
+    add(19 + L.length + 3, { A: 'Soldul creditor din acest cont se incadreaza in categoria depozitelor eligibile.' });
+    var sheet = '<?xml version="1.0" encoding="UTF-8"?>\n<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>\n' +
+      rows.join('\n') + '\n</sheetData></worksheet>';
+    var blob = await B.xlsxWrite.zip([
+      { name: '[Content_Types].xml', text: '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>' },
+      { name: 'xl/workbook.xml', text: '<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>' },
+      { name: 'xl/_rels/workbook.xml.rels', text: '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>' },
+      { name: 'xl/worksheets/sheet1.xml', text: sheet }
+    ]);
+    return blob.arrayBuffer();
+  }
+  B.demo = { build: build, statement: statement };
 })(window.Buget = window.Buget || {});

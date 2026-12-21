@@ -194,5 +194,5 @@
     return zip(files);
   }
 
-  B.xlsxWrite = { build: build, excelDate: excelDate, excelDateTime: excelDateTime, excelDuration: excelDuration, excelTime: excelTime };
+  B.xlsxWrite = { build: build, zip: zip, excelDate: excelDate, excelDateTime: excelDateTime, excelDuration: excelDuration, excelTime: excelTime };
 })(window.Buget = window.Buget || {});

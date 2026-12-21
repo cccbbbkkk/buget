@@ -54,7 +54,9 @@ trunchiaza in unealta; fisierele mari se scriu cu unealta de scriere, nu prin he
 
 Aplicatia din `app/` este JavaScript simplu, fara pas de build (scripturi clasice, nu module, ca sa mearga si
 deschisa direct din fisier). Se verifica cu `tools/selftest.sh [cale/fisier.xlsx]`, care ruleaza
-`app/dev/selftest.html` in Edge fara interfata; ruleaza-l dupa orice modificare in `app/js/`. Capturi de ecran pentru
+`app/dev/selftest.html` in Edge fara interfata; ruleaza-l dupa orice modificare in `app/js/`. Cu
+`--extras data/private/<banca>/*.xlsx` citeste si extrase de cont reale (`app/js/extras.js`) si afiseaza doar numaratori,
+nicio suma; extrasul din test e inventat (nume si IBAN-uri fictive). Capturi de ecran pentru
 verificare vizuala: `msedge --headless=new --screenshot=... "file:///.../app/index.html?demo&tab=luna"`.
 
 ## Jurnalul de sesiune

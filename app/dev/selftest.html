@@ -20,6 +20,7 @@
   <script src="../js/bridge.js"></script>
   <script src="../js/xlsxwrite.js"></script>
   <script src="../js/export.js"></script>
+  <script src="../js/extras.js"></script>
   <script src="../js/exportgrup.js"></script>
   <script src="../js/exportpontaj.js"></script>
   <script src="../js/jurnal.js"></script>
@@ -614,6 +615,96 @@
         check('poze: un fisier care nu e poza este refuzat cu mesaj', !!bad && /nu pare o poza/.test(bad), bad);
       }
 
+      // Extras de cont Raiffeisen (js/extras.js), pe extrasul inventat din js/demo.js (nume si IBAN-uri fictive).
+      async function statementCheck() {
+        var X = B.extras;
+        check('extras: sume in bani din numar si din text', X.toCents(18708) === 1870800 && X.toCents('161502.80') === 16150280 &&
+          X.toCents('166,470.91') === 16647091 && X.toCents('1.234,56') === 123456 && X.toCents('12,5') === 1250 && X.toCents('') === null && X.toCents('abc') === null);
+        check('extras: date din text si din numarul de zi Excel', X.toIsoDate('01/04/2024') === '2024-04-01' && X.toIsoDate('3/04/2024') === '2024-04-03' &&
+          X.toIsoDate('21.12.2026') === '2026-12-21' && X.toIsoDate(45383) === '2024-04-01' && X.toIsoDate('31/02/2024') === null);
+
+        var st = await X.read(await B.demo.statement());
+        check('extras: banca, IBAN, moneda, perioada', st.bank === 'raiffeisen' && st.iban === 'RO00RZBR0000060000000000' && st.currency === 'RON' &&
+          st.periodFrom === '2024-04-01' && st.periodTo === '2024-04-30' && st.generatedOn === '2026-12-21', JSON.stringify([st.bank, st.iban, st.currency, st.periodFrom, st.periodTo, st.generatedOn]));
+        check('extras: toate liniile, totalurile din antet verificate', st.lines.length === 14 && st.check.ok, st.lines.length + ' ' + st.check.problems.join(' | '));
+        var k = st.lines.map(function (l) { return l.kind; }).join();
+        check('extras: felul fiecarei linii', k === 'payment_order,card,card,card,card,card_repayment,cash_withdrawal,cash_deposit,direct_debit,deposit_interest,deposit_capital,deposit_open,fx_exchange,payment_order', k);
+        var l0 = st.lines[0], l1 = st.lines[1], l2 = st.lines[2];
+        check('extras: incasarea cu plus, plata cu minus', l0.amount === 5000 && l1.amount === -120.5 && l1.cents === -12050);
+        check('extras: ordinul de plata are contrapartea si mesajul', l0.party === 'FIRMA EXEMPLU SA' && l0.partyIban === 'RO00RZBR0000060000000001' &&
+          l0.merchant === 'FIRMA EXEMPLU SA' && l0.opRef === 'OPIB/123' && l0.details.join() === 'Plata salariu');
+        check('extras: la card, data e cea a cardului (luna trecuta), comerciantul e prima parte', l1.date === '2024-03-31' && l1.bookingDate === '2024-04-02' &&
+          l1.cardDate === '2024-03-31' && l1.merchant === 'MAGAZIN TEST BUCURESTI' && l1.cardTail === '0000' && l1.details.length === 0, l1.date + ' ' + l1.merchant);
+        check('extras: plata in euro are suma si cursul', l2.fx && l2.fx.currency === 'EUR' && l2.fx.amount === 3.01 && l2.fx.rate === 4.9734, JSON.stringify(l2.fx));
+        var a = st.lines[3], b = st.lines[4];
+        check('extras: doua linii identice raman doua, cu amprente diferite', a.seq === 1 && b.seq === 2 && a.fingerprint !== b.fingerprint &&
+          a.fingerprint.replace(/#1$/, '') === b.fingerprint.replace(/#2$/, ''));
+        var dep = st.lines[11], cap = st.lines[10], fx = st.lines[12];
+        check('extras: depozitul nou are IBAN-ul din descriere, scadenta are numarul depozitului', dep.partyIban === 'RO00RZBR0000000000000005' &&
+          cap.depositRef === '30-000000000004' && st.lines[9].depositRef === '30-000000000004');
+        check('extras: schimbul valutar are cursul', fx.exchangeRate === 4.9766 && fx.partyIban === 'RO00RZBR0000060000000006');
+        check('extras: data fara card = data tranzactiei', st.lines[13].date === '2024-04-18' && st.lines[13].cardDate === null);
+        var again = await X.read(await B.demo.statement());
+        check('extras: acelasi fisier citit de doua ori da aceleasi amprente', again.lines.map(function (l) { return l.fingerprint; }).join() ===
+          st.lines.map(function (l) { return l.fingerprint; }).join());
+
+        // Analiza pentru previzualizare: contrapartidele (fiecare o data), ce pare fiecare, propunerile, lunile.
+        var H = X.looksLikeHolder;
+        check('extras: numele titularului, scris in mai multe feluri', H('ION POPESCU', 'ION GABRIEL POPESCU') && H('popescu i', 'ION GABRIEL POPESCU') &&
+          H('ION-GABRIEL POPESCU', 'ION GABRIEL POPESCU') && H('popescu', 'ION GABRIEL POPESCU') && !H('MARIA POPESCU', 'ION GABRIEL POPESCU') &&
+          !H('i g', 'ION GABRIEL POPESCU') && !H('', 'ION POPESCU'));
+        var C = X.looksLikeCompany;
+        check('extras: firme si persoane dupa nume', C('FIRMA EXEMPLU SA') && C('S.C. TEST OIL S.R.L') && C('Test Eco Med SRL') && C('asigurari test s.a.') &&
+          C('AsociatiaProprietari Bloc 1') && C('Test Insurance Broker') && !C('MARIA POPESCU') && !C('Ion Vanessa') && !C('TEST BANK UAB') && !C(''));
+        var an = X.analyze(st), role = {};
+        an.parties.forEach(function (p) { role[p.name + ' ' + (p.iban || 'card')] = p.label; });
+        check('extras: contrapartidele, fiecare o data (doua plati la acelasi comerciant; ATM-ul si depunerea = un singur „Numerar”)', an.parties.length === 11 && an.parties[0].name === 'FERMA TEST ROMAN' &&
+          an.parties[0].count === 2 && an.parties[0].outCents === 180000, an.parties.length + ' ' + an.parties[0].name);
+        check('extras: ce pare fiecare contrapartida', role['ION POPESCU RO00RZBR0000060000000002'] === 'Cont propriu: card de credit' &&
+          role['ION POPESCU RO00RZBR0000000000000004'] === 'Cont propriu: depozit' && role['ION POPESCU RO00RZBR0000060000000006'] === 'Cont propriu: cont in valuta' &&
+          role['Numerar (ATM, agentii) card'] === 'Numerar' && an.parties.filter(function (p) { return p.role === 'cash'; })[0].count === 2 && role['MARIA POPESCU RO00ABCD0000000000000007'] === 'Primeste de la tine' &&
+          role['FIRMA EXEMPLU SA RO00RZBR0000060000000001'] === 'Plateste catre tine' && role['MAGAZIN TEST BUCURESTI card'] === 'Comerciant', JSON.stringify(role));
+        var props = an.lines.map(function (x) { return x.proposal.what; }).join();
+        check('extras: propunerile (dobanda = venit; conturile proprii si numerarul = transfer; plata catre o persoana = de lamurit)', props ===
+          'income,expense,expense,expense,expense,transfer,transfer,transfer,expense,income,transfer,transfer,transfer,unclear' &&
+          an.counts.expense === 5 && an.counts.income === 2 && an.counts.transfer === 6 && an.counts.unclear === 1 &&
+          an.lines[13].proposal.label === 'De lamurit: cheltuiala, transfer sau imprumut', props);
+        check('extras: lunile dupa data platii (plata cu cardul din 31 martie)', an.months.map(function (m) { return m.month + ':' + m.count; }).join() === '2024-03:1,2024-04:13');
+
+        var bad = await X.read(await B.demo.statement({ badDebit: true }));
+        check('extras: rulajul din antet care nu se potriveste e semnalat', !bad.check.ok && bad.check.problems.length === 1 && /rulajul debitor/.test(bad.check.problems[0]), bad.check.problems.join(' | '));
+        var err = null;
+        try { await X.read(await (await B.xlsxWrite.build([{ name: 'Foaie', columns: [{ title: 'Data' }], rows: [['x']] }])).arrayBuffer()); } catch (e) { err = e.message; }
+        check('extras: un xlsx care nu e extras e refuzat cu mesaj', !!err && /nu pare un extras/.test(err), err);
+      }
+
+      // Extrase reale, optional (?extras=cale1,cale2): doar numaratori, nicio suma.
+      async function realStatements() {
+        var list = new URLSearchParams(location.search).get('extras');
+        if (!list) return;
+        var seen = {};
+        for (var path of list.split(',')) {
+          var name = decodeURIComponent(path.slice(path.lastIndexOf('/') + 1));
+          var st = await B.extras.read(await (await fetch(path)).arrayBuffer());
+          check('extras real ' + name + ': totalurile din antet', st.check.ok, st.check.problems.join(' | '));
+          var kinds = {}, months = {}, dup = 0, cardOther = 0;
+          st.lines.forEach(function (l) {
+            kinds[l.kind] = (kinds[l.kind] || 0) + 1; months[l.date.slice(0, 7)] = 1;
+            if (l.seq > 1) dup++;
+            if (l.card && l.date.slice(0, 7) !== l.bookingDate.slice(0, 7)) cardOther++;
+            seen[l.fingerprint] = (seen[l.fingerprint] || 0) + 1;
+          });
+          log.push('extras real ' + name + ': ' + st.lines.length + ' linii, ' + st.periodFrom + ' .. ' + st.periodTo + ', ' + Object.keys(months).length +
+            ' luni; linii repetate in aceeasi zi: ' + dup + '; plati cu cardul care tin de alta luna decat inregistrarea: ' + cardOther + '; ' + JSON.stringify(kinds));
+          check('extras real ' + name + ': nicio linie de fel necunoscut', !kinds.other, (kinds.other || 0) + ' linii');
+          var an = B.extras.analyze(st), roles = {};
+          an.parties.forEach(function (p) { roles[p.label] = (roles[p.label] || 0) + 1; });
+          log.push('extras real ' + name + ': ' + an.parties.length + ' contrapartide ' + JSON.stringify(roles) + '; propuneri ' + JSON.stringify(an.counts));
+        }
+        var twice = Object.keys(seen).filter(function (f) { return seen[f] > 1; }).length;
+        log.push('extras reale: linii care apar in mai multe fisiere (aceeasi amprenta): ' + twice);
+      }
+
       try {
         // 1. formule
         var F = B.formula;
@@ -652,6 +743,8 @@
         groupCheck();
         timeCheck();
         await photoCheck();
+        await statementCheck();
+        await realStatements();
         bridgeCheck('demo', demo, importCheck('demo', demo));
         showCharts(demo);
         log.push('demo: ' + JSON.stringify(s));

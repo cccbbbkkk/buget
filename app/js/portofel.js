@@ -1049,7 +1049,12 @@
     var card = $('jurnal'); if (card) card.scrollIntoView({ block: 'start' });
   }
 
-  function viewMain() { return [walletBar(), state.showPassword ? passwordCard() : null, entryCard(), accountsCard(), chartsCard(), listCard(), membersCard(), journalCard(), exportCard(), importCard()]; }
+  // Extras bancar (js/extrasview.js): deocamdata doar previzualizare, fara salvare.
+  function statementCard() {
+    if (!B.extrasView || !B.extras) return null;
+    return B.extrasView.card({ el: el, add: add, nf2: nf2, message: message, render: render });
+  }
+  function viewMain() { return [walletBar(), state.showPassword ? passwordCard() : null, entryCard(), accountsCard(), chartsCard(), listCard(), membersCard(), journalCard(), exportCard(), statementCard(), importCard()]; }
 
   // ---------------------------------------------------------------- date
   async function loadData() {
@@ -1169,5 +1174,6 @@
   });
   if (linkError) message('Linkul de intrare nu mai este valabil (' + linkError + '). Cere unul nou.', true);
 
-  B.portofel = { parseAmount: parseAmount, matches: matches, shiftMonth: shiftMonth, previewImport: function (d, name) { setImportPlan(d, name); show(viewMain()); } };
+  B.portofel = { parseAmount: parseAmount, matches: matches, shiftMonth: shiftMonth, previewImport: function (d, name) { setImportPlan(d, name); show(viewMain()); },
+    previewStatement: function (st, name) { B.extrasView.preview(st, name); show(viewMain()); } };
 })(window.Buget = window.Buget || {});
