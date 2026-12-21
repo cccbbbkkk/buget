@@ -10,7 +10,7 @@
     savings: 'Economii', deposit: 'Depozit', fx_cash: 'Valuta numerar', crypto: 'Crypto', other: 'Altul' };
   var SNAPSHOT = { account: 'Sold rand de cont', eur_rate: 'Curs EUR', cash_eur: 'Numerar in EUR', saved_eur: 'Economii in EUR',
     net_worth_eur: 'Avere totala in EUR', expected_total: 'Ar trebui sa fie', remaining_total: 'Ar ramane', actual_total: 'Sunt' };
-  var SOURCE = { manual: 'manual', import: 'import', migration: 'migrare', auto: 'automat' };
+  var SOURCE = { manual: 'manual', import: 'import', migration: 'migrare', auto: 'automat', bank: 'extras bancar' };
   var ROLE = { admin: 'administrator', member: 'membru' };
 
   // Citeste toate randurile unui tabel, in pagini (serverul da cel mult 1000 de randuri pe cerere).

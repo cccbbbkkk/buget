@@ -407,8 +407,33 @@
     };
   }
 
+  // Ce primeste functia import_statement din baza (migrarea 0012): antetul, contrapartidele (o data fiecare) si liniile,
+  // fiecare linie cu cheia contrapartidei ei. Sumele merg ca numere cu doua zecimale, calculate din bani.
+  function payload(st, an, fileName) {
+    an = an || analyze(st);
+    var money = function (v) { return v === null || v === undefined ? null : Math.round(v * 100) / 100; };
+    return {
+      statement: {
+        bank: st.bank, format: st.format, iban: st.iban, currency: st.currency, period_from: st.periodFrom, period_to: st.periodTo,
+        generated_on: st.generatedOn, opening: money(st.opening), total_debit: money(st.totalDebit), total_credit: money(st.totalCredit),
+        closing: money(st.closing), file_name: fileName || null
+      },
+      parties: an.parties.map(function (p) { return { key: p.key, iban: p.iban || null, card: !!p.card, name: p.name, bank: p.bank || null }; }),
+      lines: an.lines.map(function (x) {
+        var l = x.line;
+        return {
+          fingerprint: l.fingerprint, row_no: l.row, seq: l.seq, booking_date: l.bookingDate, tx_date: l.txDate, card_date: l.cardDate, date: l.date,
+          amount: l.cents / 100, kind: l.kind, party_key: x.party.key, party_name: (l.card ? l.merchant : l.party) || null,
+          description: l.description, details: l.details.length ? l.details.join('\n') : null, op_ref: l.opRef, deposit_ref: l.depositRef,
+          card_tail: l.cardTail, fx_currency: l.fx ? l.fx.currency : null, fx_amount: l.fx ? l.fx.amount : null,
+          fx_rate: l.fx ? l.fx.rate : l.exchangeRate
+        };
+      })
+    };
+  }
+
   B.extras = {
-    read: read, parse: parse, detect: detect, analyze: analyze, toCents: toCents, toIsoDate: toIsoDate,
+    read: read, parse: parse, detect: detect, analyze: analyze, payload: payload, toCents: toCents, toIsoDate: toIsoDate,
     looksLikeHolder: looksLikeHolder, looksLikeCompany: looksLikeCompany, KIND_NAMES: KIND_NAMES
   };
 })(window.Buget = window.Buget || {});

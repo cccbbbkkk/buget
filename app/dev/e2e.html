@@ -16,6 +16,7 @@
   <script src="../js/formula.js"></script>
   <script src="../js/chelt.js"></script>
   <script src="../js/demo.js"></script>
+  <script src="../js/extras.js"></script>
   <script src="../js/import.js"></script>
   <script src="../js/bridge.js"></script>
   <script src="../js/xlsxwrite.js"></script>
@@ -293,6 +294,108 @@
         var manual = must(await db.from('transactions').select('id').in('id', made.tx), 'miscari de mana');
         check('import: miscarile introduse de mana raman', manual.length === made.tx.length, manual.length + ' din ' + made.tx.length);
         if (imported.created.categories.length) must(await db.from('categories').delete().in('id', imported.created.categories), 'curatenie categorii');
+
+        // 11b. extrase bancare (0012): incarcare, reincarcare fara dubluri, rezolvarea liniilor, anulare, stergerea extrasului.
+        //      Extrasul fictiv din demo.js (aprilie 2024), pe doua conturi de test: contul extrasului si unul „neatribuit”.
+        var X = B.extras, est = await X.read(await B.demo.statement()), epl = X.payload(est, X.analyze(est), 'e2e-extras.xlsx');
+        var cents = function (v) { return Math.round(Number(v) * 100); };
+        var oldSt = must(await db.from('bank_statements').select('id').eq('wallet_id', wallet), 'extrase vechi (0012 rulat?)');
+        for (var os = 0; os < oldSt.length; os++) must(await db.rpc('delete_statement', { p_statement: oldSt[os].id }), 'curatenie extras vechi');
+        must(await db.from('accounts').update({ iban: null }).eq('wallet_id', wallet).eq('iban', est.iban), 'curatenie IBAN vechi');
+        var bAcc = must(await db.from('accounts').insert({ wallet_id: wallet, name: 'Test extras ' + stamp, type: 'current', currency: 'RON',
+          owner_user_id: user.id, initial_balance: epl.statement.opening, initial_balance_date: est.periodFrom }).select('id').single(), 'cont extras');
+        made.accounts.push(bAcc.id);
+        var nAcc = must(await db.from('accounts').insert({ wallet_id: wallet, name: 'Test neatribuit ' + stamp, type: 'other', currency: 'RON',
+          owner_user_id: null, initial_balance: 0, initial_balance_date: '2024-01-01' }).select('id').single(), 'cont neatribuit');
+        made.accounts.push(nAcc.id);
+        var stArgs = function (accountId, statement) { return { p_wallet: wallet, p_account: accountId, p_statement: statement || epl.statement, p_parties: epl.parties, p_lines: epl.lines }; };
+        var ibanOf = async function (id) { return must(await db.from('accounts').select('iban').eq('id', id).single(), 'iban').iban; };
+
+        var badTotals = await db.rpc('import_statement', stArgs(bAcc.id, Object.assign({}, epl.statement, { total_debit: epl.statement.total_debit + 1 })));
+        check('extras: liniile care nu dau rulajul din antet sunt refuzate, fara urme', !!badTotals.error && /rulajele/.test(badTotals.error.message) && (await ibanOf(bAcc.id)) === null,
+          badTotals.error && badTotals.error.message);
+        var auditE = await auditCount();
+        var r1 = must(await db.rpc('import_statement', stArgs(bAcc.id)), 'incarcare extras');
+        check('extras: toate liniile au intrat si contul a primit IBAN-ul', !!r1.statement_id && r1.inserted === epl.lines.length && r1.skipped === 0 && r1.iban_set === true &&
+          (await ibanOf(bAcc.id)) === est.iban, JSON.stringify(r1));
+        check('extras: jurnalul primeste o linie pe extras (plus IBAN-ul pus pe cont)', (await auditCount()) - auditE === 2, String((await auditCount()) - auditE));
+        var pKeys = must(await db.from('bank_parties').select('key').eq('wallet_id', wallet).in('key', epl.parties.map(function (p) { return p.key; })), 'contrapartide');
+        check('extras: fiecare contrapartida o singura data', pKeys.length === epl.parties.length, pKeys.length + ' din ' + epl.parties.length);
+        var r2 = must(await db.rpc('import_statement', stArgs(bAcc.id)), 'reincarcare extras');
+        check('extras: reincarcarea aceluiasi extras nu dubleaza nimic', r2.statement_id === null && r2.inserted === 0 && r2.skipped === epl.lines.length, JSON.stringify(r2));
+        var elsewhere = await db.rpc('import_statement', stArgs(nAcc.id));
+        check('extras: extrasul unui cont nu se poate incarca pe alt cont', !!elsewhere.error && /este al contului/.test(elsewhere.error.message), elsewhere.error && elsewhere.error.message);
+        var bl = must(await db.from('bank_lines').select('id, amount, date, kind, status, party_id, transaction_id').eq('statement_id', r1.statement_id).order('row_no'), 'linii extras');
+        check('extras: liniile din baza au contrapartida si dau soldul final',
+          bl.length === epl.lines.length && bl.every(function (l) { return l.party_id && l.status === 'new'; }) &&
+          cents(epl.statement.opening) + bl.reduce(function (t, l) { return t + cents(l.amount); }, 0) === cents(epl.statement.closing), bl.length + ' linii');
+        var direct = await db.from('bank_lines').update({ status: 'ignored' }).eq('id', bl[0].id).select('id');
+        check('extras: liniile nu se modifica direct, doar prin functiile bazei', !!direct.error || !(direct.data || []).length, direct.error && direct.error.code);
+        var partyKey = await db.from('bank_parties').update({ key: 'altceva' }).eq('id', bl[0].party_id).select('id');
+        var partyOk = await db.from('bank_parties').update({ action: 'ignore', note: 'e2e' }).eq('id', bl[0].party_id).select('id, action');
+        check('extras: la contrapartida se poate schimba ce inseamna, dar nu cheia', !!partyKey.error && !partyOk.error && partyOk.data.length === 1 && partyOk.data[0].action === 'ignore',
+          (partyKey.error && partyKey.error.code) + ' / ' + (partyOk.error && partyOk.error.message));
+        must(await db.from('bank_parties').update({ action: null, note: null }).eq('id', bl[0].party_id), 'contrapartida inapoi');
+
+        // rezolvare: o cheltuiala (cu eticheta), un venit, un transfer catre contul neatribuit, o legatura, o linie ignorata
+        var used = {}, pick = function (fn) { var l = bl.filter(function (x) { return !used[x.id] && x.date >= est.periodFrom && fn(x); })[0]; if (!l) throw new Error('extrasul de test nu are linia cautata'); used[l.id] = 1; return l; };
+        var lExp = pick(function (l) { return l.kind === 'card' && l.amount < 0; }), lInc = pick(function (l) { return l.amount > 0; });
+        var lTr = pick(function (l) { return l.amount < 0; }), lLink = pick(function (l) { return l.amount < 0; }), lIgn = pick(function () { return true; });
+        var mtx = crypto.randomUUID(), mDate = '2024-01-15';
+        must(await db.from('transactions').insert({ id: mtx, wallet_id: wallet, kind: 'expense', date: mDate, account_id: nAcc.id, category_id: cats[0].id,
+          amount: -Number(lLink.amount), tip: 0, merchant: 'neatribuit e2e', note: null }), 'miscare neatribuita');
+        made.tx.push(mtx);
+        var balB = await balance(bAcc.id), balN = await balance(nAcc.id);
+        var incCat = cats.filter(function (c) { return c.kind === 'income'; })[0];
+        var applied = must(await db.rpc('bank_lines_apply', { p_wallet: wallet, p_items: [
+          { line_id: lExp.id, action: 'create', tx: { kind: 'expense', category_id: cats[0].id, merchant: 'e2e', tags: [tag.id] } },
+          { line_id: lInc.id, action: 'create', tx: { kind: 'income', category_id: incCat.id } },
+          { line_id: lTr.id, action: 'create', tx: { kind: 'transfer', to_account_id: nAcc.id } },
+          { line_id: lLink.id, action: 'link', transaction_id: mtx, set_account: true, set_date: true },
+          { line_id: lIgn.id, action: 'ignore' }] }), 'rezolvare linii');
+        check('extras: rezolvarea intoarce cate s-au facut', applied.create === 3 && applied.link === 1 && applied.ignore === 1, JSON.stringify(applied));
+        var bl2 = {};
+        must(await db.from('bank_lines').select('id, status, transaction_id, link_prev').eq('statement_id', r1.statement_id), 'linii dupa rezolvare').forEach(function (l) { bl2[l.id] = l; });
+        var made3 = [lExp, lInc, lTr].map(function (l) { return bl2[l.id].transaction_id; });
+        var txs = must(await db.from('transactions').select('id, kind, amount, source, account_id, to_account_id, date, transaction_tags (tag_id)').in('id', made3.concat([mtx])), 'miscari din extras');
+        var txOf = function (id) { return txs.filter(function (t) { return t.id === id; })[0] || {}; };
+        check('extras: miscarile facute din linii sunt pe contul extrasului, cu suma din linie',
+          made3.every(function (id) { return txOf(id).source === 'bank' && txOf(id).account_id === bAcc.id; }) &&
+          cents(txOf(made3[0]).amount) === -cents(lExp.amount) && txOf(made3[0]).transaction_tags.length === 1 &&
+          cents(txOf(made3[1]).amount) === cents(lInc.amount) && txOf(made3[2]).to_account_id === nAcc.id && cents(txOf(made3[2]).amount) === -cents(lTr.amount),
+          txs.length + ' miscari');
+        check('extras: miscarea legata a trecut pe contul si data din extras', txOf(mtx).account_id === bAcc.id && txOf(mtx).date === lLink.date &&
+          bl2[lLink.id].status === 'linked' && bl2[lLink.id].link_prev.account_id === nAcc.id && bl2[lLink.id].link_prev.date === mDate);
+        check('extras: soldurile se misca exact cu liniile rezolvate',
+          cents(await balance(bAcc.id)) === cents(balB) + cents(lExp.amount) + cents(lInc.amount) + cents(lTr.amount) + cents(lLink.amount) &&
+          cents(await balance(nAcc.id)) === cents(balN) - cents(lTr.amount) - cents(lLink.amount), (await balance(bAcc.id)) + ' / ' + (await balance(nAcc.id)));
+        var txAudit = must(await db.from('audit_log').select('id').eq('table_name', 'transactions').eq('action', 'insert').in('row_id', made3), 'jurnal miscari din extras');
+        check('extras: miscarile din extras nu se scriu una cate una in jurnal', txAudit.length === 0, String(txAudit.length));
+        var twice2 = await db.rpc('bank_lines_apply', { p_wallet: wallet, p_items: [{ line_id: lExp.id, action: 'ignore' }] });
+        check('extras: o linie rezolvata nu se rezolva a doua oara', !!twice2.error && /deja rezolvata/.test(twice2.error.message), twice2.error && twice2.error.message);
+        var lFree = pick(function () { return true; });
+        var half = await db.rpc('bank_lines_apply', { p_wallet: wallet, p_items: [{ line_id: lFree.id, action: 'ignore' }, { line_id: lExp.id, action: 'ignore' }] });
+        var lFreeNow = must(await db.from('bank_lines').select('status').eq('id', lFree.id).single(), 'linie libera');
+        check('extras: rezolvarea e totul sau nimic', !!half.error && lFreeNow.status === 'new', lFreeNow.status);
+
+        // anulare: legatura isi recapata contul si data; miscarea facuta din linie dispare
+        must(await db.rpc('bank_lines_apply', { p_wallet: wallet, p_items: [{ line_id: lLink.id, action: 'reset' }, { line_id: lExp.id, action: 'reset' }] }), 'anulare');
+        var back1 = must(await db.from('transactions').select('id, account_id, date').in('id', [mtx, made3[0]]), 'dupa anulare');
+        check('extras: anularea readuce miscarea legata si sterge miscarea facuta din linie',
+          back1.length === 1 && back1[0].id === mtx && back1[0].account_id === nAcc.id && back1[0].date === mDate, JSON.stringify(back1));
+        // miscarea unei linii stearsa din alta parte: linia redevine de rezolvat
+        must(await db.from('transactions').delete().eq('id', made3[2]), 'stergere transfer din extras');
+        var lTrNow = must(await db.from('bank_lines').select('status, transaction_id').eq('id', lTr.id).single(), 'linia transferului');
+        check('extras: linia a carei miscare a fost stearsa redevine de rezolvat', lTrNow.status === 'new' && lTrNow.transaction_id === null, lTrNow.status);
+
+        // stergerea extrasului: anuleaza ce a ramas (venitul, linia ignorata) si scoate liniile; soldurile revin
+        var gone = must(await db.rpc('delete_statement', { p_statement: r1.statement_id }), 'stergere extras');
+        var leftLines = await db.from('bank_lines').select('id', { count: 'exact', head: true }).eq('wallet_id', wallet).eq('account_id', bAcc.id);
+        var leftTx = must(await db.from('transactions').select('id').in('id', made3), 'miscari ramase din extras');
+        check('extras: stergerea extrasului anuleaza tot ce s-a facut din el', gone.created === 1 && gone.ignored === 1 && gone.lines === epl.lines.length &&
+          leftLines.count === 0 && leftTx.length === 0, JSON.stringify(gone));
+        check('extras: dupa stergere soldurile sunt cele de dinainte', cents(await balance(bAcc.id)) === cents(balB) && cents(await balance(nAcc.id)) === cents(balN),
+          (await balance(bAcc.id)) + ' / ' + (await balance(nAcc.id)));
 
         // 12. invitatii, ce se poate verifica cu un singur cont (primirea propriu-zisa este la pasul 13)
         var old = must(await db.from('wallet_invites').select('id').eq('wallet_id', wallet).is('accepted_at', null), 'invitatii vechi');
@@ -688,6 +791,9 @@
       try {
         if (made.tx.length) must(await db.from('transactions').delete().in('id', made.tx), 'curatenie tranzactii');
         if (made.tags.length) must(await db.from('tags').delete().in('id', made.tags), 'curatenie etichete');
+        // extrasele ramase pe conturile de test (test intrerupt) tin conturile pe loc: se sterg intai
+        var leftSt = made.accounts.length ? await db.from('bank_statements').select('id').in('account_id', made.accounts) : { data: [] };
+        for (var ls = 0; ls < (leftSt.data || []).length; ls++) must(await db.rpc('delete_statement', { p_statement: leftSt.data[ls].id }), 'curatenie extras');
         if (made.accounts.length) must(await db.from('accounts').delete().in('id', made.accounts), 'curatenie conturi');
         if (guestUser) must(await db.rpc('remove_member', { p_wallet: wallet, p_user: guestUser.id }), 'curatenie membru 2');
         if (made.time) must(await db.rpc('delete_time_wallet', { p_wallet: made.time }), 'curatenie pontaj');

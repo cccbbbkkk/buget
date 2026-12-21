@@ -10,7 +10,8 @@
 
   // ordinea in care se alege randul care da titlul operatiei
   var PRIORITY = { wallets: 0, transactions: 1, group_entries: 1, time_days: 1, wallet_members: 2, group_people: 3, wallet_invites: 4,
-    accounts: 5, categories: 5, tags: 5, balance_snapshots: 5, time_settings: 5, transaction_tags: 8, group_shares: 8, group_photos: 8 };
+    accounts: 5, categories: 5, tags: 5, balance_snapshots: 5, time_settings: 5, transaction_tags: 8, group_shares: 8, group_photos: 8,
+    bank_statements: 1, bank_lines: 1, bank_parties: 5 };
   // randurile „copil”: despre ce miscare sunt
   var PARENT = { transaction_tags: 'transaction_id', group_shares: 'entry_id', group_photos: 'entry_id' };
 
@@ -91,6 +92,11 @@
   var KIND_TX = { expense: 'cheltuiala', income: 'venitul', transfer: 'transferul' };
   var KIND_CAT = { expense: 'cheltuieli', income: 'venituri' };
   var ROLE = { admin: 'administrator', member: 'membru' };
+  // extrase bancare: ce inseamna o contrapartida; ce s-a facut cu o linie
+  var PARTY_ACTION = { expense: 'cheltuiala', income: 'venit', transfer: 'transfer', ignore: 'de ignorat' };
+  var LINE_KIND = { expense: 'cheltuiala noua', income: 'venit nou', transfer: 'transfer nou' };
+  var LINE_ACTION = { link: 'legata de o miscare existenta', ignore: 'ignorata', reset: 'readusa la „de rezolvat”' };
+  function lines(k) { return k === 1 ? '1 linie' : k + ' linii'; }
   function accountType(v) { var m = B.exporter && B.exporter.ACCOUNT_TYPE; return m && m[v] ? m[v] : v; }
   function snapshotKind(v) { var m = B.exporter && B.exporter.SNAPSHOT; return m && m[v] ? m[v] : v; }
 
@@ -127,7 +133,10 @@
       ['paid_by', 'a platit', person], ['note', 'nota', text]],
     accounts: [['name', 'numele', text], ['type', 'felul', function (N, v) { return accountType(v); }], ['currency', 'moneda', text],
       ['owner_user_id', 'al cui', function (N, v) { return v ? who(N, v) : 'comun'; }], ['initial_balance', 'soldul de pornire', function (N, v) { return money(v); }],
-      ['initial_balance_date', 'data soldului de pornire', function (N, v) { return day(v); }], ['active', 'activ', function (N, v) { return yesNo(v); }]],
+      ['initial_balance_date', 'data soldului de pornire', function (N, v) { return day(v); }], ['active', 'activ', function (N, v) { return yesNo(v); }],
+      ['iban', 'IBAN', text]],
+    bank_parties: [['name', 'numele', text], ['account_id', 'contul nostru', acc], ['action', 'ce inseamna', function (N, v) { return PARTY_ACTION[v] || v || 'de lamurit'; }],
+      ['category_id', 'categoria', cat], ['merchant', 'numele pe miscari', text], ['note', 'nota', text]],
     categories: [['name', 'numele', text], ['kind', 'pentru', function (N, v) { return KIND_CAT[v] || v; }], ['active', 'activa', function (N, v) { return yesNo(v); }]],
     tags: [['name', 'numele', text], ['active', 'activa', function (N, v) { return yesNo(v); }]],
     balance_snapshots: [['label', 'randul', text], ['amount', 'suma', function (N, v) { return money(v); }], ['expected', 'asteptat', function (N, v) { return money(v); }]],
@@ -194,6 +203,38 @@
         return [accountType(n.type) + ', ' + n.currency + (Number(n.initial_balance) ? ', sold de pornire ' + money(n.initial_balance) : '')];
       });
       case 'categories': return generic('categoria', function (x) { return x.name; });
+      case 'bank_statements': {
+        var file = q(d.file_name || 'fara nume'), per = 'perioada ' + day(d.period_from) + ' – ' + day(d.period_to);
+        if (a === 'import') {
+          var known = (n.lines || 0) - (n.inserted || 0);
+          return { head: 'a incarcat extrasul ' + file + ' pe contul ' + q(acc(N, n.account_id)), details: [per + ', ' +
+            lines(n.inserted || 0) + ' noi' + (known ? ', ' + lines(known) + ' erau deja din alt extras' : '') + (n.parties ? ', ' + n.parties + ' contrapartide noi' : '')] };
+        }
+        if (a === 'delete') {
+          var undone = [];
+          if (o.created) undone.push(o.created === 1 ? '1 miscare facuta din el a fost stearsa' : o.created + ' miscari facute din el au fost sterse');
+          if (o.linked) undone.push(o.linked === 1 ? '1 legatura cu o miscare existenta a fost anulata' : o.linked + ' legaturi cu miscari existente au fost anulate');
+          return { head: 'a sters extrasul ' + file + ' de pe contul ' + q(acc(N, o.account_id)), details: [per + ', ' + lines(o.lines || 0)].concat(undone) };
+        }
+        return { head: 'a modificat extrasul ' + file, details: [] };
+      }
+      case 'bank_lines': {
+        // o linie de jurnal pe toata rezolvarea: cate din fiecare, apoi primele linii (data, suma, cu cine, ce s-a facut)
+        var count = n.count || 0, onlyReset = !n.create && !n.link && !n.ignore;
+        var sums = [];
+        if (n.create) sums.push(n.create === 1 ? '1 miscare noua' : n.create + ' miscari noi');
+        if (n.link) sums.push(n.link === 1 ? '1 legata de o miscare existenta' : n.link + ' legate de miscari existente');
+        if (n.ignore) sums.push(n.ignore === 1 ? '1 ignorata' : n.ignore + ' ignorate');
+        if (n.reset && !onlyReset) sums.push(n.reset === 1 ? '1 readusa la „de rezolvat”' : n.reset + ' readuse la „de rezolvat”');
+        var items = (n.items || []).map(function (x) {
+          return day(x.date) + ', ' + money(x.amount) + (x.party ? ', ' + x.party : '') + ': ' +
+            (x.action === 'create' ? LINE_KIND[x.kind] || x.kind : LINE_ACTION[x.action] || x.action);
+        });
+        if (count > items.length) items.push('si inca ' + lines(count - items.length));
+        return { head: (onlyReset ? 'a anulat rezolvarea pentru ' : 'a rezolvat ') + lines(count) + ' din extras',
+          details: (sums.length > 1 ? [sums.join(', ')] : []).concat(items) };
+      }
+      case 'bank_parties': return generic('contrapartida', function (x) { return x.name || x.key; });
       case 'tags': return generic('eticheta', function (x) { return x.name; });
       case 'balance_snapshots': return generic('constatarea', function (x) { return (x.label || snapshotKind(x.kind)) + ', ' + month(x.month); }, function () {
         return ['suma: ' + money(n.amount) + (empty(n.expected) ? '' : ', asteptat ' + money(n.expected))];
@@ -365,7 +406,7 @@
         var more = res.ops.length > st.limit || !res.done;
         status.textContent = '';
         if (st.subject && res.done && !res.rows.some(function (r) { return r.action === 'insert' && (r.table_name === 'transactions' || r.table_name === 'group_entries' || r.table_name === 'time_days'); })) {
-          list.appendChild(el('p', { class: 'muted' }, 'Adaugarea nu apare in jurnal: miscarile venite din import se scriu in jurnal o singura data, pe tot importul.'));
+          list.appendChild(el('p', { class: 'muted' }, 'Adaugarea nu apare in jurnal: miscarile venite din import sau din extrase bancare se scriu in jurnal o singura data, pe tot importul sau pe toata rezolvarea.'));
         }
         if (more) list.appendChild(el('p', null, el('button', { type: 'button', onclick: function () { st.limit += STEP; draw(); } }, 'Mai multe')));
       } catch (err) {

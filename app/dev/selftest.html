@@ -142,6 +142,29 @@
         check('jurnal: corectura cu categoria in clar si eticheta scoasa', pd[2] === 'Ana a corectat cheltuiala „Hrana, magazin” din 03.02.2026 | suma: 45,50 → 40,00 | categoria: Hrana → Casa | a scos eticheta „vacanta”', pd[2]);
         check('jurnal: cont sters, cu numele din jurnal', pd[3] === 'Ana a sters contul „Card vechi”', pd[3]);
 
+        // extrase bancare (0012): incarcarea, rezolvarea liniilor, contrapartida lamurita, stergerea extrasului
+        var party = { id: 'bp1', wallet_id: 'w', key: 'iban:RO00TEST0000000000000001', name: 'POPESCU MARIA', account_id: null, action: null, category_id: null, merchant: null, note: null };
+        var bchron = [
+          row(3000, 'u-1', 'bank_statements', 'import', null, { account_id: 'a1', bank: 'raiffeisen', file_name: 'extras.xlsx', period_from: '2024-04-01', period_to: '2024-04-30', lines: 14, inserted: 12, parties: 9 }),
+          row(3100, 'u-1', 'bank_lines', 'apply', null, { create: 2, link: 1, ignore: 0, reset: 0, count: 3, items: [
+            { action: 'create', date: '2024-04-02', amount: -50, party: 'MAGAZIN', kind: 'expense' },
+            { action: 'create', date: '2024-04-03', amount: 3000, party: 'ANGAJATOR SRL', kind: 'income' },
+            { action: 'link', date: '2024-04-05', amount: -200, party: 'POPESCU MARIA', kind: 'transfer' }] }),
+          row(3200, 'u-1', 'bank_lines', 'apply', null, { create: 0, link: 0, ignore: 0, reset: 1, count: 1, items: [{ action: 'reset', date: '2024-04-02', amount: -50, party: 'MAGAZIN', was: 'created' }] }),
+          row(3300, 'u-1', 'bank_parties', 'update', party, Object.assign({}, party, { account_id: 'a1', action: 'transfer' })),
+          row(3400, 'u-1', 'bank_statements', 'delete', { account_id: 'a1', file_name: 'extras.xlsx', period_from: '2024-04-01', period_to: '2024-04-30', lines: 12, created: 1, linked: 1, ignored: 0 }, null),
+          row(3500, 'u-1', 'accounts', 'update', { id: 'a1', name: 'Card', currency: 'RON', iban: null }, { id: 'a1', name: 'Card', currency: 'RON', iban: 'RO00TEST0000000000000002' })
+        ];
+        var bd = J.group(bchron.slice().reverse()).map(function (o) { return line(J.describe(P, o)); }).reverse();
+        check('jurnal: extras incarcat', bd[0] === 'Ana a incarcat extrasul „extras.xlsx” pe contul „Card” | perioada 01.04.2024 – 30.04.2024, 12 linii noi, 2 linii erau deja din alt extras, 9 contrapartide noi', bd[0]);
+        check('jurnal: linii de extras rezolvate', bd[1] === 'Ana a rezolvat 3 linii din extras | 2 miscari noi, 1 legata de o miscare existenta | 02.04.2024, -50,00, MAGAZIN: cheltuiala noua | ' +
+          '03.04.2024, 3.000,00, ANGAJATOR SRL: venit nou | 05.04.2024, -200,00, POPESCU MARIA: legata de o miscare existenta', bd[1]);
+        check('jurnal: rezolvare anulata', bd[2] === 'Ana a anulat rezolvarea pentru 1 linie din extras | 02.04.2024, -50,00, MAGAZIN: readusa la „de rezolvat”', bd[2]);
+        check('jurnal: contrapartida lamurita', bd[3] === 'Ana a modificat contrapartida „POPESCU MARIA” | contul nostru: - → Card | ce inseamna: de lamurit → transfer', bd[3]);
+        check('jurnal: extras sters', bd[4] === 'Ana a sters extrasul „extras.xlsx” de pe contul „Card” | perioada 01.04.2024 – 30.04.2024, 12 linii | ' +
+          '1 miscare facuta din el a fost stearsa | 1 legatura cu o miscare existenta a fost anulata', bd[4]);
+        check('jurnal: IBAN-ul pus pe cont', bd[5] === 'Ana a modificat contul „Card” | IBAN: - → RO00TEST0000000000000002', bd[5]);
+
         // citirea pe pagini: o operatie de 101 randuri, taiata de pagina de 100, ajunge intreaga
         var big = [];
         for (var i = 0; i < 101; i++) big.push({ id: 1000 - i, at: at(2000), user_id: 'u-1', table_name: 'accounts', action: 'delete', row_id: 'a' + i, old_row: { id: 'a' + i, name: 'c' + i }, new_row: null });
@@ -671,6 +694,20 @@
           an.lines[13].proposal.label === 'De lamurit: cheltuiala, transfer sau imprumut', props);
         check('extras: lunile dupa data platii (plata cu cardul din 31 martie)', an.months.map(function (m) { return m.month + ':' + m.count; }).join() === '2024-03:1,2024-04:13');
 
+        // ce se trimite bazei (import_statement, 0012): fiecare linie cu cheia unei contrapartide trimise, rulajele refacute din linii
+        var pl = X.payload(st, an, 'extras.xlsx'), pkeys = {};
+        pl.parties.forEach(function (p) { pkeys[p.key] = 1; });
+        var plDebit = 0, plCredit = 0;
+        pl.lines.forEach(function (l) { if (l.amount < 0) plDebit -= Math.round(l.amount * 100); else plCredit += Math.round(l.amount * 100); });
+        check('extras: datele pentru baza: antet, ' + pl.parties.length + ' contrapartide, ' + pl.lines.length + ' linii',
+          pl.statement.iban === st.iban && pl.statement.file_name === 'extras.xlsx' && pl.parties.length === an.parties.length && pl.lines.length === st.lines.length &&
+          pl.lines.every(function (l) { return pkeys[l.party_key] && l.fingerprint && l.date && l.booking_date && l.amount !== 0; }) &&
+          Object.keys(pkeys).length === pl.parties.length);
+        check('extras: datele pentru baza dau rulajele din antet', plDebit === Math.round(pl.statement.total_debit * 100) && plCredit === Math.round(pl.statement.total_credit * 100),
+          plDebit + ' / ' + plCredit);
+        check('extras: datele pentru baza trec prin JSON fara pierderi', JSON.stringify(JSON.parse(JSON.stringify(pl))) === JSON.stringify(pl) &&
+          new Set(pl.lines.map(function (l) { return l.fingerprint; })).size === pl.lines.length);
+
         var bad = await X.read(await B.demo.statement({ badDebit: true }));
         check('extras: rulajul din antet care nu se potriveste e semnalat', !bad.check.ok && bad.check.problems.length === 1 && /rulajul debitor/.test(bad.check.problems[0]), bad.check.problems.join(' | '));
         var err = null;
@@ -700,6 +737,12 @@
           var an = B.extras.analyze(st), roles = {};
           an.parties.forEach(function (p) { roles[p.label] = (roles[p.label] || 0) + 1; });
           log.push('extras real ' + name + ': ' + an.parties.length + ' contrapartide ' + JSON.stringify(roles) + '; propuneri ' + JSON.stringify(an.counts));
+          // aceeasi verificare pe care o face baza la incarcare (import_statement): liniile trimise dau rulajele din antet
+          var pl = B.extras.payload(st, an, name), pd = 0, pc = 0;
+          pl.lines.forEach(function (l) { if (l.amount < 0) pd -= Math.round(l.amount * 100); else pc += Math.round(l.amount * 100); });
+          check('extras real ' + name + ': datele pentru baza dau rulajele din antet si au amprente distincte',
+            pd === Math.round(pl.statement.total_debit * 100) && pc === Math.round(pl.statement.total_credit * 100) &&
+            new Set(pl.lines.map(function (l) { return l.fingerprint; })).size === pl.lines.length);
         }
         var twice = Object.keys(seen).filter(function (f) { return seen[f] > 1; }).length;
         log.push('extras reale: linii care apar in mai multe fisiere (aceeasi amprenta): ' + twice);
