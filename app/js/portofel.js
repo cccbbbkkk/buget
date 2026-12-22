@@ -1155,6 +1155,7 @@
       var changed = !state.wallet || state.wallet.id !== pick.wallet_id;
       if (changed) state.all = null;
       state.member = pick;
+      setWho();
       state.wallet = pick.wallets;
       try { window.localStorage.setItem(WALLET_KEY, pick.wallet_id); } catch (e) { /* fara stocare locala */ }
       // legatura spre situatii priveste doar portofelul personal
@@ -1178,10 +1179,18 @@
     }
   }
 
+  // In antet: numele din portofelul deschis (adresa de e-mail apare la trecerea cu mouse-ul); fara portofel, adresa.
+  function setWho() {
+    var who = $('who'), email = state.user ? state.user.email : '';
+    who.textContent = state.member && state.member.display_name ? state.member.display_name : email;
+    who.title = email;
+  }
+
   function setUser(user) {
     var changed = (user ? user.id : null) !== (state.user ? state.user.id : null);
     state.user = user;
-    $('who').textContent = user ? user.email : '';
+    if (!user) state.member = null;
+    setWho();
     $('btn-logout').hidden = !user;
     $('btn-password').hidden = !user;
     if (!user) { state.wallet = null; show(viewLogin()); return; }

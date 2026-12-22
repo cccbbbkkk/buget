@@ -333,3 +333,15 @@ ol.log .muted { font-size: 13px; }
 button.link { border: 0; background: none; padding: 0; min-height: 0; color: inherit; font: inherit; text-align: left; text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; }
 button.link:hover { text-decoration-color: var(--series); }
 tr.current td { background: var(--series-soft); }
+/* legaturile dintre pagini, din antet: butoane cu iconita (pe telefon doar iconita; numele ramane pentru cititoarele de ecran) */
+a.navbtn { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--surface); color: var(--text); text-decoration: none; font-size: 14px; }
+a.navbtn:hover { border-color: var(--series); color: var(--series); }
+a.navbtn:focus-visible { outline: 2px solid var(--series); outline-offset: 2px; }
+a.navbtn.icon { padding: 6px 8px; }
+a.navbtn svg { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.who { font-size: 13px; color: var(--text-2); cursor: default; }
+@media (max-width: 560px) {
+  a.navbtn .lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  a.navbtn { padding: 6px 8px; }
+}

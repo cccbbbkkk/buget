@@ -2,7 +2,7 @@
 (function (B) {
   'use strict';
 
-  var state = { data: null, wb: null, wallet: null, edit: null, editMsg: '', busy: false, name: '', tab: 'rezumat', month: 0, tipThreshold: 15, merchantFilter: '', merchant: '', merchantYear: '', incomeYear: '', chartYear: 'all', chartMonth: '', monthView: '', legacyCompact: false };
+  var state = { data: null, wb: null, wallet: null, edit: null, editMsg: '', busy: false, name: '', tab: 'rezumat', month: 0, tipThreshold: 15, merchantFilter: '', merchant: '', merchantYear: '', incomeYear: '', luniYear: '', chartYear: 'all', chartMonth: '', monthView: '', legacyCompact: false };
   var $ = function (id) { return document.getElementById(id); };
 
   // h('td', {class:'n'}, 'text', nod, ...) -> element
@@ -354,17 +354,29 @@
   };
 
   VIEWS.luni = function (d) {
-    var rows = d.months.map(function (m) {
+    // butoane cu anii: lista arata doar lunile anului ales (implicit ultimul), sau toate; dedesubt, totalurile lunilor aratate
+    var years = yearsOf(d.months);
+    if (state.luniYear !== 'all' && years.indexOf(state.luniYear) < 0) state.luniYear = years[years.length - 1];
+    var shown = state.luniYear === 'all' ? d.months : d.months.filter(function (m) { return m.key.slice(0, 4) === state.luniYear; });
+    var rows = shown.map(function (m) {
       return h('tr', { class: 'click', onclick: function () { openMonth(m.index); } },
         td(m.label), td(f0(m.estimat), 'n'), td(f0(m.cheltuit), 'n'), td(f0(m.cheltuitFaraTransferuri), 'n'),
         td(f0(m.incomeReceived), 'n'), td(f0(m.recon.arRamane), 'n'), td(f0(m.recon.sunt), 'n'), td(m.lineCount, 'n'),
         h('td', null, h('span', { class: 'status ' + (m.checkOk ? 'ok' : 'bad') }, m.checkOk ? '✓ corect' : '✗ difera')));
     });
+    var total = function (fn) { return td(f0(sum(shown, fn)), 'n'); };
+    var foot = h('tr', null, td(state.luniYear === 'all' ? 'Total' : 'Total ' + state.luniYear), total(function (m) { return m.estimat; }), total(function (m) { return m.cheltuit; }),
+      total(function (m) { return m.cheltuitFaraTransferuri; }), total(function (m) { return m.incomeReceived; }), td(''), td(''), total(function (m) { return m.lineCount; }), td(''));
     return h('div', { class: 'card' },
       h('h2', null, 'Toate lunile'),
+      h('div', { class: 'tabs', style: 'margin:0 0 12px', role: 'group', 'aria-label': 'Anul' },
+        years.concat(['all']).map(function (y) {
+          return h('button', { type: 'button', 'aria-pressed': state.luniYear === y ? 'true' : 'false', 'aria-selected': state.luniYear === y ? 'true' : 'false',
+            onclick: function () { state.luniYear = y; render(); } }, y === 'all' ? 'Toti anii' : y);
+        })),
       h('p', { class: 'muted' }, 'Sume in lei. „Verificare” compara totalul recalculat aici cu totalul din fisier (randul TOTAL).'),
       table([{ t: 'Luna' }, { t: 'Estimat', n: 1 }, { t: 'Cheltuit', n: 1 }, { t: 'Fara transferuri', n: 1 }, { t: 'Venituri', n: 1 },
-        { t: 'Ar ramane', n: 1 }, { t: 'Sold real', n: 1 }, { t: 'Linii', n: 1 }, { t: 'Verificare' }], rows));
+        { t: 'Ar ramane', n: 1 }, { t: 'Sold real', n: 1 }, { t: 'Linii', n: 1 }, { t: 'Verificare' }], rows, foot));
   };
 
   function termChips(line) {
