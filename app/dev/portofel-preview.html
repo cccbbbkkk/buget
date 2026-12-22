@@ -452,8 +452,20 @@
       await new Promise(function (r) { setTimeout(r, 300); });
       document.body.setAttribute('data-redenumit', document.getElementById('portofele').textContent + ' || ' + document.getElementById('message').textContent);
     }, 900);
+    // ?import: planul de import din datele demonstrative; &lipsa: importul exista deja si ii lipsesc cateva venituri
+    // (cele de pe randurile „ana cash” / „bonuri ana” si primul din fiecare an), care se pot adauga singure
     if (new URLSearchParams(location.search).has('import')) {
-      setTimeout(function () { Buget.portofel.previewImport(Buget.chelt.analyze(Buget.demo.build()), 'date demonstrative'); document.getElementById('import').scrollIntoView(); }, 300);
+      setTimeout(function () {
+        var d = Buget.chelt.analyze(Buget.demo.build()), existing = null;
+        if (new URLSearchParams(location.search).has('lipsa')) {
+          var seen = {};
+          existing = Buget.importer.plan(d).movements.filter(function (mv) {
+            if (mv.kind !== 'income') return false;
+            var first = !seen[mv.month.slice(0, 4)]; seen[mv.month.slice(0, 4)] = true;
+            return !first && !(/bonuri/.test(mv.account) && mv.month < '2025-04');
+          }).map(function (mv) { return { amount: mv.amount, account_id: /^acc:ana$/.test(mv.account) ? 'a1' : 'a2', import_ref: mv.ref }; });
+        }
+        Buget.portofel.previewImport(d, 'date demonstrative', existing); document.getElementById('import').scrollIntoView(); }, 300);
     }
     // ?extras: cardul „Extrase bancare” cu extrasul inventat din js/demo.js citit (neincarcat); ?extras=<cale> pe un fisier ales
     // (local, de ex. ../../data/private/...); &luna=AAAA-LL alege luna liniilor (si deschide „Ce contine fisierul”);

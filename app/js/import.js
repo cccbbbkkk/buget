@@ -281,6 +281,71 @@
     return res.count || 0;
   }
 
+  // Veniturile din plan care nu sunt inca in baza (de exemplu dupa ce s-a schimbat regula de citire a foii).
+  // existing: veniturile venite din import, [{ amount, account_id, import_ref }], cu tot cu cele sterse de mana (ca sa nu
+  // reapara). Potrivirea se face pe luna + celula: indexul „vN” din import_ref se muta cand apar venituri noi in luna.
+  // Intr-o celula, intai dupa suma, apoi restul unul la unul (o suma schimbata de mana in portofel nu se dubleaza).
+  // Intoarce { movements, counts: { cheie de cont: cate }, guess: { cheie: contul folosit pana acum }, months }.
+  function missingIncomes(p, existing) {
+    function cellOf(ref) { return (ref || '').replace(/ v\d+$/, ''); }
+    var have = {}, votes = {};
+    (existing || []).forEach(function (e) {
+      var c = cellOf(e.import_ref);
+      (have[c] || (have[c] = [])).push({ amount: round2(Number(e.amount)), account: e.account_id, used: false });
+    });
+    function vote(key, account) {
+      if (!account) return;
+      var v = votes[key] || (votes[key] = {});
+      v[account] = (v[account] || 0) + 1;
+    }
+    var byCell = {}, order = [];
+    p.movements.forEach(function (mv) {
+      if (mv.kind !== 'income') return;
+      var c = cellOf(mv.ref);
+      if (!byCell[c]) { byCell[c] = []; order.push(c); }
+      byCell[c].push(mv);
+    });
+    var list = [], counts = {}, months = {};
+    order.forEach(function (c) {
+      var pool = have[c] || [], left = [];
+      byCell[c].forEach(function (mv) {
+        var hit = pool.filter(function (e) { return !e.used && Math.abs(e.amount - mv.amount) < 0.005; })[0];
+        if (hit) { hit.used = true; vote(mv.account, hit.account); } else left.push(mv);
+      });
+      left.forEach(function (mv) {
+        var other = pool.filter(function (e) { return !e.used; })[0];
+        if (other) { other.used = true; vote(mv.account, other.account); return; }
+        list.push(mv); counts[mv.account] = (counts[mv.account] || 0) + 1; months[mv.month] = (months[mv.month] || 0) + 1;
+      });
+    });
+    var guess = {};
+    Object.keys(votes).forEach(function (k) {
+      guess[k] = Object.keys(votes[k]).sort(function (a, b) { return votes[k][b] - votes[k][a]; })[0];
+    });
+    return { movements: list, counts: counts, guess: guess, months: months };
+  }
+  async function findMissingIncomes(db, walletId, p) {
+    var rows = [], size = 1000;
+    for (var from = 0; ; from += size) {
+      var page = must(await db.from('transactions').select('amount, account_id, import_ref').eq('wallet_id', walletId).eq('source', 'import').eq('kind', 'income')
+        .order('id').range(from, from + size - 1), 'veniturile importate');
+      rows = rows.concat(page);
+      if (page.length < size) break;
+    }
+    return missingIncomes(p, rows);
+  }
+  // Scrie doar veniturile lipsa; restul importului (si legaturile lui cu extrasele) ramane neatins.
+  async function addIncomes(db, walletId, miss, mapping, details) {
+    var cats = {};
+    miss.movements.forEach(function (mv) { cats[mv.category] = (cats[mv.category] || 0) + 1; });
+    var sub = { movements: miss.movements, snapshots: [], categories: {}, incomeCategories: cats,
+      stats: { months: Object.keys(miss.months).length, expense: 0, income: miss.movements.length, transfer: 0 } };
+    var info = { added: 'incomes' };
+    if (details) Object.keys(details).forEach(function (k) { info[k] = details[k]; });
+    return run(db, walletId, sub, mapping, null, info);
+  }
+
   B.importer = { plan: plan, accountKeys: accountKeys, run: run, remove: remove, count: count, segments: segments, accountGroup: accountGroup, toRows: toRows,
+    missingIncomes: missingIncomes, findMissingIncomes: findMissingIncomes, addIncomes: addIncomes,
     DEFAULT_DAY: DEFAULT_DAY, LOANS: LOANS };
 })(window.Buget = window.Buget || {});

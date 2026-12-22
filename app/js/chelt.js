@@ -193,6 +193,8 @@
       m.recon = { arTrebui: null, arRamane: null, sunt: null, nuSunt: null, curs: null, cashEur: null, savedEur: null, netWorthEur: null };
       var sumRow = m.sumRow || commonSumRow;
       if (!sumRow) return;
+      var carries = false, colLo = Infinity, colHi = 0;
+      Object.keys(m.cols).forEach(function (k) { if (m.cols[k]) { colLo = Math.min(colLo, m.cols[k]); colHi = Math.max(colHi, m.cols[k]); } });
       for (var row = totalRow + 1; row < sumRow; row++) {
         var label = text(cell(row, m.cols.ce));
         var cv = cell(row, m.cols.valoare);
@@ -200,16 +202,26 @@
         var real = m.cols.cheltuit ? num(cell(row, m.cols.cheltuit)) : null;
         if (!label && start === null && real === null) continue;
         var acc = { row: row, ref: refOf(row, m.cols.valoare), label: label, start: start, real: real,
-          formula: cv && cv.f ? cv.f : '', incomes: [], kind: 'cont' };
+          formula: cv && cv.f ? cv.f : '', incomes: [], loose: [], kind: 'cont' };
         if (/chirie/i.test(label)) acc.kind = 'chirie';
         else if (/imprumut|restituit/i.test(label)) acc.kind = 'creanta';
         if (acc.kind === 'chirie' && start) {
           acc.incomes.push({ amount: start, received: true, source: 'chirie' });
+        } else if (acc.kind === 'cont' && !acc.formula && start) {
+          // un numar scris de mana: venitul primit in luna
+          acc.loose.push({ amount: start, source: 'numar' });
         } else if (acc.kind === 'cont' && acc.formula) {
           var ast = F.parse(acc.formula);
           if (ast) {
             F.terms(ast, getRef).forEach(function (t) {
-              if (t.isRef || t.value === null) return; // soldul purtat din luna trecuta
+              if (t.isRef) {
+                // o celula din alta luna = soldul purtat; o celula din aceeasi luna se lamureste mai jos
+                var node0 = F.strip(t.node), p0 = node0.sheet ? null : X.splitRef(node0.ref);
+                if (p0 && p0.col >= colLo && p0.col <= colHi) { if (t.value) acc.loose.push({ amount: round2(t.value), source: 'celula' }); }
+                else carries = true;
+                return;
+              }
+              if (t.value === null) return;
               var node = F.strip(t.node), received = true, amount = t.value;
               if (node.k === 'bin' && node.op === '*') {
                 var flag = F.strip(node.b);
@@ -224,11 +236,26 @@
             });
           }
         }
+        m.accounts.push(acc);
+      }
+      // Regula foii (hotarata de utilizator): doar o celula adunata din alta luna inseamna „ce a ramas din luna dinainte”.
+      // Un numar scris de mana (sau o suma de numere) este venitul primit in luna, oricand. O celula din aceeasi luna
+      // este venit intr-o luna care nu poarta inca soldurile (ex. o prima notata alaturi); intr-o luna care le poarta
+      // nu se socoteste, ci se semnaleaza.
+      m.carries = carries; m.unclear = [];
+      m.accounts.forEach(function (acc) {
+        acc.loose.forEach(function (x) {
+          if (x.source === 'numar' || !carries) acc.incomes.push({ amount: x.amount, received: true, source: x.source });
+          else if (!m.unclear.some(function (u) { return u.ref === acc.ref; })) m.unclear.push({ row: acc.row, ref: acc.ref, label: acc.label, source: x.source });
+        });
+        delete acc.loose;
+        var label = acc.label, row = acc.row;
         acc.incomes.forEach(function (inc) {
           m.incomes.push({ account: label, row: row, ref: acc.ref, amount: inc.amount, received: inc.received, source: inc.source });
         });
-        m.accounts.push(acc);
-      }
+      });
+      if (m.unclear.length) warnings.push('Luna ' + m.key + ': ' + m.unclear.map(function (u) { return '„' + (u.label || u.ref) + '” (' + u.ref + ')'; }).join(', ') +
+        (m.unclear.length > 1 ? ' au' : ' are') + ' „la inceput” o celula din aceeasi luna, desi luna aduna deja soldurile lunii dinainte; nu s-a socotit venit.');
       m.incomeReceived = round2(m.incomes.reduce(function (s, i) { return s + (i.received ? i.amount : 0); }, 0));
       m.incomeExpected = round2(m.incomes.reduce(function (s, i) { return s + i.amount; }, 0));
       m.recon.arTrebui = num(cell(sumRow, m.cols.valoare));

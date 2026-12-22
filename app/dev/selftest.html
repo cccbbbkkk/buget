@@ -350,6 +350,24 @@
         check(name + ': import, totalul fiecarei luni egal cu foaia', s.badMonths.length === 0, s.badMonths.join(', '));
         check(name + ': import, veniturile fiecarei luni egale cu foaia', incomeBad === 0, String(incomeBad));
         check(name + ': import, nicio miscare invalida', bad === 0, String(bad));
+        // Adaugarea veniturilor lipsa: baza „veche” = planul fara cateva venituri, cu indexul vN renumarat ca la importul vechi
+        // si cu o suma schimbata de mana. Trebuie sa iasa exact veniturile scoase, iar contul propus sa fie cel folosit.
+        (function () {
+          var inc = p.movements.filter(function (mv) { return mv.kind === 'income'; });
+          if (inc.length < 5) return;
+          var drop = [inc[0], inc[Math.floor(inc.length / 2)], inc[inc.length - 1]], seq = {};
+          var old = inc.filter(function (mv) { return drop.indexOf(mv) < 0; }).map(function (mv) {
+            seq[mv.month] = (seq[mv.month] || 0) + 1;
+            return { amount: mv.amount, account_id: 'id:' + mv.account, import_ref: mv.ref.replace(/ v\d+$/, ' v' + seq[mv.month]) };
+          });
+          old[1].amount = old[1].amount + 7;
+          var all = B.importer.missingIncomes(p, inc.map(function (mv) { return { amount: mv.amount, account_id: 'x', import_ref: mv.ref }; }));
+          var miss = B.importer.missingIncomes(p, old);
+          var same = miss.movements.length === drop.length && drop.every(function (mv) { return miss.movements.indexOf(mv) >= 0; });
+          var guessOk = Object.keys(miss.guess).every(function (k) { return miss.guess[k] === 'id:' + k; });
+          check(name + ': import, veniturile lipsa sunt exact cele care nu erau in baza', all.movements.length === 0 && same && guessOk &&
+            Object.keys(miss.months).reduce(function (t, k) { return t + miss.months[k]; }, 0) === drop.length, miss.movements.length + ' din ' + inc.length);
+        })();
         var badSnap = p.snapshots.filter(function (x) { return (x.amount === null && x.expected === null) || (x.amount !== null && !isFinite(x.amount)) || (x.expected !== null && !isFinite(x.expected)) || (x.kind === 'account' && !x.label); }).length;
         check(name + ': import, constatari lunare valide', p.snapshots.length > 0 && badSnap === 0, String(badSnap));
         log.push(name + ': import ' + JSON.stringify({ luni: s.months, miscari: p.movements.length, cheltuieli: s.expense, venituri: s.income, transferuri: s.transfer,
@@ -906,6 +924,27 @@
         check('demo: plata partiala', s.platiPartiale === 1, String(s.platiPartiale));
         check('demo: sold real', s.luniCuSoldReal === 17, String(s.luniCuSoldReal));
         check('demo: fara avertismente', s.avertismente.length === 0, s.avertismente.join(' | '));
+
+        // regula veniturilor: un numar scris de mana „la inceput” e venit; o celula din aceeasi luna, doar cat timp luna nu aduna luna dinainte
+        (function () {
+          var wb = B.demo.build(), K = B.xlsx.key, m0 = demo.months[0], m3 = demo.months[3];
+          function near(x, y) { return Math.abs(x - y) < 0.011; }
+          var free0 = m0.accounts.filter(function (a) { return a.kind === 'cont' && !a.formula; });
+          var carried3 = m3.accounts.filter(function (a) { return a.kind === 'cont' && /^[A-Z]+\d+$/.test(a.formula); })[0];
+          wb.cells.set(K(free0[0].row, m0.cols.valoare), { v: 321, f: '' });                       // numar, luna fara purtare
+          wb.cells.set(K(free0[1].row, m0.cols.valoare), { v: 45, f: '40+' + B.xlsx.indexToCol(m0.cols.valoare) + '200' }); // celula din aceeasi luna
+          wb.cells.set(K(200, m0.cols.valoare), { v: 5, f: '' });
+          wb.cells.set(K(carried3.row, m3.cols.valoare), { v: 777, f: '' });                       // numar, luna care poarta solduri
+          var other3 = m3.accounts.filter(function (a) { return a.kind === 'cont' && a.row !== carried3.row && /^[A-Z]+\d+$/.test(a.formula); })[0];
+          wb.cells.set(K(other3.row, m3.cols.valoare), { v: 9, f: B.xlsx.indexToCol(m3.cols.valoare) + '201' }); // celula din aceeasi luna, luna care poarta solduri
+          wb.cells.set(K(201, m3.cols.valoare), { v: 9, f: '' });
+          var d2 = B.chelt.analyze(wb), a0 = d2.months[0], a3 = d2.months[3];
+          var src = function (m, s) { return m.incomes.filter(function (i) { return i.source === s; }).map(function (i) { return i.amount; }).join(','); };
+          check('demo: numar scris de mana = venit, in luna care nu aduna luna dinainte', !a0.carries && src(a0, 'numar') === '321' && near(a0.incomeReceived, m0.incomeReceived + 321 + 45), src(a0, 'numar'));
+          check('demo: celula din aceeasi luna = venit in luna care nu aduna luna dinainte', src(a0, 'celula') === '5' && a0.unclear.length === 0, src(a0, 'celula'));
+          check('demo: numar scris de mana = venit si intr-o luna care poarta soldurile', a3.carries && src(a3, 'numar') === '777' && near(a3.incomeReceived, m3.incomeReceived + 777), src(a3, 'numar'));
+          check('demo: celula din aceeasi luna, intr-o luna care poarta soldurile: semnalata, nu venit', a3.unclear.length === 1 && a3.unclear[0].row === other3.row && src(a3, 'celula') === '' && d2.warnings.length === 1 && d2.warnings[0].indexOf(a3.key) > 0, d2.warnings.join(' | '));
+        })();
         check('demo: averea in EUR citita', demo.months.filter(function (m) { return m.recon.netWorthEur !== null; }).length === 17);
         chartsCheck('demo', demo);
         var seg = B.importer.segments('magazin rf12.14.20 bm.17.25', 'magazin', { rf: 1, bm: 1 });

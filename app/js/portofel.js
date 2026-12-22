@@ -827,6 +827,14 @@
       try {
         var wb = await B.xlsx.readWorkbook(await file.arrayBuffer(), 'chelt');
         setImportPlan(B.chelt.analyze(wb), file.name);
+        if (state.importCount > 0) {
+          // importul exista deja: din foaie se pot adauga doar veniturile care lipsesc (contul propus = cel folosit pana acum)
+          var np = state.importPlan, miss = await I.findMissingIncomes(db, state.wallet.id, np.p);
+          np.missing = miss;
+          Object.keys(miss.guess).forEach(function (k) {
+            if (state.accounts.some(function (a) { return a.id === miss.guess[k]; })) np.choice[k] = miss.guess[k];
+          });
+        }
         show(viewMain());
         $('import').scrollIntoView({ block: 'start' });
       } catch (err) { message('Fisierul nu a putut fi citit: ' + (err && err.message ? err.message : err), true); }
@@ -850,6 +858,26 @@
       } catch (err) {
         await refresh();
         message(explain(err) + ' Importul s-a oprit inainte de sfarsit: apasa „Sterge tot ce a venit din import” si reia-l.', true);
+      } finally { state.busy = false; }
+    }
+    async function doAdd() {
+      if (state.busy) return;
+      var miss = ip.missing, mapping = {};
+      var keys = ip.keys.filter(function (k) { return miss.counts[k.key]; });
+      keys.forEach(function (k) {
+        var v = ip.choice[k.key];
+        mapping[k.key] = v === '' ? null : v === 'new' ? { create: newName(k), type: k.type } : { id: v };
+      });
+      var empty = keys.filter(function (k) { return ip.choice[k.key] === 'new' && !newName(k); });
+      if (empty.length) return message('Scrie numele contului nou pentru: ' + empty.map(function (k) { return k.label; }).join('; ') + '.', true);
+      state.busy = true; message('');
+      try {
+        var res = await I.addIncomes(db, state.wallet.id, miss, mapping, { file: ip.name });
+        state.importPlan = null;
+        await refresh('Adaugate ' + nf0.format(res.count) + ' venituri din foaie. Restul miscarilor importate nu s-a schimbat.');
+      } catch (err) {
+        await refresh();
+        message(explain(err) + ' Incarca din nou fisierul: iti arat ce venituri mai lipsesc.', true);
       } finally { state.busy = false; }
     }
     async function doRemove() {
@@ -894,6 +922,7 @@
         'veniturile si transferurile. Miscarile importate raman marcate si pot fi sterse toate odata, ca importul sa poata fi reluat.'),
       state.importCount > 0 ? el('p', null, 'In portofel sunt ', el('strong', null, nf0.format(state.importCount)), ' miscari venite din import. ',
         el('button', { type: 'button', class: 'danger', onclick: doRemove }, 'Sterge tot ce a venit din import')) : null,
+      state.importCount > 0 && !ip ? el('p', { class: 'muted' }, 'Daca incarci din nou foaia, iti arat veniturile din ea care lipsesc din portofel si le poti adauga doar pe ele, fara sa reiei importul.') : null,
       emptyAccountsBox(),
       el('label', { class: 'field', style: 'max-width:420px' }, 'Fisierul xlsx (este citit in browser; in baza ajung doar miscarile)',
         el('input', { type: 'file', accept: '.xlsx', onchange: function (ev) { readFile(ev.target.files[0]); } }))
@@ -901,12 +930,26 @@
 
     if (ip) {
       var s = ip.p.stats, total = ip.p.movements.length;
+      var adding = !!ip.missing, missN = adding ? ip.missing.movements.length : 0;
+      var keysShown = !adding ? ip.keys : ip.keys.filter(function (k) { return ip.missing.counts[k.key]; }).map(function (k) {
+        var c = {}; Object.keys(k).forEach(function (x) { c[x] = k[x]; }); c.count = ip.missing.counts[k.key]; return c;
+      });
       var options = function (k) {
         return [el('option', { value: 'new', selected: ip.choice[k.key] === 'new' }, 'cont nou, cu numele de alaturi'),
           el('option', { value: '', selected: ip.choice[k.key] === '' }, ip.p.names.unassigned)].concat(
           state.accounts.map(function (a) { return el('option', { value: a.id, selected: ip.choice[k.key] === a.id }, a.name + ' (' + a.currency + ')'); }));
       };
-      body.push(
+      if (adding) {
+        var mk = Object.keys(ip.missing.months).sort();
+        body.push(
+          el('h3', null, 'Venituri din „' + ip.name + '” care lipsesc din portofel'),
+          missN
+            ? el('p', null, el('strong', null, nf0.format(missN) + (missN === 1 ? ' venit' : ' venituri')), ' din foaie nu ' + (missN === 1 ? 'este' : 'sunt') + ' in portofel, in ' +
+                nf0.format(mk.length) + (mk.length === 1 ? ' luna' : ' luni') + ' (' + mk[0] + (mk.length > 1 ? ' … ' + mk[mk.length - 1] : '') + '). ' +
+                'Se adauga doar ele: miscarile importate deja, cu modificarile tale si legaturile cu extrasele, raman neatinse.')
+            : el('p', null, el('span', { class: 'status ok' }, '✓ Toate veniturile din foaie sunt deja in portofel.')),
+          missN ? el('p', { class: 'muted' }, 'Pe luni: ' + mk.map(function (k) { return k + ' (' + ip.missing.months[k] + ')'; }).join(', ') + '.') : null);
+      } else body.push(
         el('h3', null, 'Ce am gasit in „' + ip.name + '”'),
         el('ul', null,
           el('li', null, nf0.format(s.months) + ' luni, ' + nf0.format(total) + ' miscari: ' + nf0.format(s.expense) + ' cheltuieli (' + nf0.format(s.tips) + ' cu bacsis), ' +
@@ -920,12 +963,12 @@
           el('li', null, 'Solduri scrise in foaie: ' + nf0.format(ip.p.snapshots.length) + ' constatari din ' + nf0.format(s.snapshotMonths) + ' luni (soldul fiecarui rand de cont, cursul, banii in conturi); ' +
             'averea totala exista in ' + nf0.format(s.netWorthMonths) + ' luni. Nu sunt miscari si nu schimba soldurile.')),
         el('p', { class: 'muted' }, 'Soldurile de azi nu se schimba: conturile noi pornesc cu sold 0 la data de azi, iar miscarile vechi nu intra in sold.'));
-      if (ip.keys.length) {
+      if (keysShown.length) {
         // Rezumatul conturilor care se vor crea; se actualizeaza la fiecare tasta, fara redesenare (ca sa nu se piarda focusul).
         var summary = el('div', { class: 'note', role: 'status' });
         var updateSummary = function () {
           var groups = {}, order = [], existing = {}, unassigned = 0;
-          ip.keys.forEach(function (k) {
+          keysShown.forEach(function (k) {
             var v = ip.choice[k.key];
             if (v === '') { unassigned += k.count; return; }
             if (v !== 'new') { existing[v] = (existing[v] || 0) + k.count; return; }
@@ -951,7 +994,7 @@
             'Asa poti uni, de exemplu, doua prescurtari ale aceluiasi card. Numele randului din foaie ramane in nota fiecarei miscari.'),
           el('div', { class: 'scroll' }, el('table', null,
             el('thead', null, el('tr', null, el('th', { scope: 'col' }, 'In foaie'), el('th', { scope: 'col', class: 'n' }, 'Miscari'), el('th', { scope: 'col' }, 'Cont in portofel'))),
-            el('tbody', null, ip.keys.map(function (k) {
+            el('tbody', null, keysShown.map(function (k) {
               var nameInput = el('input', { type: 'text', 'aria-label': 'Numele contului nou pentru ' + k.label, value: ip.names[k.key], maxlength: 60,
                 list: 'import-names', style: 'min-width:180px', hidden: ip.choice[k.key] !== 'new' || null,
                 oninput: function (ev) { ip.names[k.key] = ev.target.value; updateSummary(); } });
@@ -967,9 +1010,11 @@
         updateSummary();
       }
       body.push(
-        state.importCount > 0 ? el('p', { class: 'note' }, 'Exista deja miscari importate. Sterge-le intai, ca sa nu apara de doua ori.') : null,
+        adding ? el('p', { class: 'note' }, 'Pentru un import complet de la zero, sterge intai tot ce a venit din import (butonul de mai sus); atunci se pierd si legaturile cu extrasele.') : null,
         el('p', null,
-          el('button', { type: 'button', class: 'primary', disabled: state.importCount > 0 || !total, onclick: doImport }, 'Importa ' + nf0.format(total) + ' miscari'), ' ',
+          adding
+            ? el('button', { type: 'button', class: 'primary', disabled: !missN, onclick: doAdd }, 'Adauga ' + nf0.format(missN) + (missN === 1 ? ' venit' : ' venituri'))
+            : el('button', { type: 'button', class: 'primary', disabled: state.importCount > 0 || !total, onclick: doImport }, 'Importa ' + nf0.format(total) + ' miscari'), ' ',
           el('button', { type: 'button', onclick: function () { state.importPlan = null; show(viewMain()); } }, 'Renunta')),
         progress);
     }
@@ -1213,6 +1258,15 @@
   });
   if (linkError) message('Linkul de intrare nu mai este valabil (' + linkError + '). Cere unul nou.', true);
 
-  B.portofel = { parseAmount: parseAmount, matches: matches, shiftMonth: shiftMonth, previewImport: function (d, name) { setImportPlan(d, name); show(viewMain()); },
+  B.portofel = { parseAmount: parseAmount, matches: matches, shiftMonth: shiftMonth, previewImport: function (d, name, existing) {
+      setImportPlan(d, name);
+      if (existing) { // previzualizare: importul exista deja, lipsesc cateva venituri
+        var np = state.importPlan;
+        state.importCount = existing.length;
+        np.missing = B.importer.missingIncomes(np.p, existing);
+        Object.keys(np.missing.guess).forEach(function (k) { if (state.accounts.some(function (a) { return a.id === np.missing.guess[k]; })) np.choice[k] = np.missing.guess[k]; });
+      }
+      show(viewMain());
+    },
     previewStatement: function (st, name) { B.extrasView.preview(st, name); show(viewMain()); } };
 })(window.Buget = window.Buget || {});

@@ -106,7 +106,9 @@
         }
         start = Math.round(start * 100) / 100;
         var real = current ? null : money(150, 2600);
-        set(r, cCe, acc.label); set(r, cVal, start, formula);
+        // prima luna nu are ce aduna din urma: un numar scris de mana ar fi citit ca venit, deci randurile fara venit raman goale
+        if (!formula) start = 0;
+        set(r, cCe, acc.label); if (formula) set(r, cVal, start, formula);
         if (real !== null) { set(r, cSp, real); realSum += real; prevReal[i] = real; }
         should += start;
       });
