@@ -21,10 +21,11 @@
 
   function build(raw, options) {
     options = options || {};
-    var accounts = {}, loansId = {}, catById = {};
+    var accounts = {}, outside = {}, catById = {};
     (raw.accounts || []).forEach(function (a) {
       accounts[a.id] = a;
-      if (a.name.trim().toLowerCase() === LOANS) loansId[a.id] = true;
+      // capatul „din afara” al transferurilor din Datorii: contul importului sau, dupa legarea de extras, contul de depozite
+      if (a.name.trim().toLowerCase() === LOANS || a.type === 'deposit') outside[a.id] = true;
     });
     (raw.categories || []).forEach(function (c) { catById[c.id] = c; });
 
@@ -40,8 +41,8 @@
       if (t.kind === 'income') { incomes.push(x); keys[month] = 1; return; }
       if (t.kind === 'transfer') {
         // doar imprumuturile / depozitele venite din foaie; suma negativa = bani intorsi
-        if (!cell || !(loansId[t.account_id] || loansId[t.to_account_id])) return;
-        x.amount = loansId[t.account_id] ? -x.amount : x.amount; x.transfer = true;
+        if (!cell || !(outside[t.account_id] || outside[t.to_account_id])) return;
+        x.amount = outside[t.account_id] ? -x.amount : x.amount; x.transfer = true;
       }
       spend.push(x); keys[month] = 1;
     });
@@ -279,7 +280,7 @@
     function one(res, what) { if (res.error) throw new Error(what + ': ' + res.error.message); return res.data; }
     var count = function (yes) { return yes ? { count: 'exact' } : undefined; };
     var all = await Promise.all([
-      db.from('accounts').select('id, name, currency, active, deleted_at').eq('wallet_id', walletId).order('sort_order').order('name'),
+      db.from('accounts').select('id, name, type, currency, active, deleted_at').eq('wallet_id', walletId).order('sort_order').order('name'),
       db.from('categories').select('id, name, kind, sort_order, active').eq('wallet_id', walletId),
       pages(function (c) {
         return db.from('transactions').select('id, kind, date, amount, tip, merchant, note, account_id, to_account_id, category_id, import_ref, created_at', count(c))

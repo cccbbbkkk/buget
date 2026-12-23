@@ -419,6 +419,14 @@
         var order = d.categories.filter(function (c) { return b.categories.some(function (q) { return q.name === c.name; }); }).map(function (c) { return c.name; }).join('|');
         check(name + ': punte, categoriile in ordinea din foaie', order === b.categories.map(function (c) { return c.name; }).join('|'), b.categories.map(function (c) { return c.name; }).join('|').slice(0, 200));
 
+        // dupa legarea de extras, transferurile din foaie pot sta in contul depozitelor: Datorii raman aceleasi pe fiecare luna
+        var lid = accounts.filter(function (a) { return a.name === B.importer.LOANS; }).map(function (a) { return a.id; })[0], swapped = 0;
+        var toDep = function (id) { if (id === lid) { swapped++; return 'depozite'; } return id; };
+        var b2 = B.bridge.build(Object.assign({}, raw, { accounts: accounts.concat([{ id: 'depozite', name: 'Depozite', type: 'deposit', currency: 'RON' }]),
+          transactions: rows.transactions.map(function (t, i) { return t.kind === 'transfer' && i % 2 ? Object.assign({}, t, { account_id: toDep(t.account_id), to_account_id: toDep(t.to_account_id) }) : t; }) }));
+        check(name + ': punte, transferurile mutate in contul depozitelor raman in Datorii', swapped > 0 && b2.months.length === b.months.length &&
+          b2.months.every(function (m, i) { return near(m.cheltuit, b.months[i].cheltuit) && near(m.cheltuitFaraTransferuri, b.months[i].cheltuitFaraTransferuri); }), swapped + ' mutate');
+
         // miscari introduse de mana: trei plati la un comerciant din foaie, intr-o luna noua, plus un venit si o plata in EUR
         var top = b.merchants[0], cat = categories.filter(function (c) { return c.name === b.categories[top.category].name; })[0];
         var nextKey = (function (k) { var y = +k.slice(0, 4), mo = +k.slice(5) + 2; if (mo > 12) { mo -= 12; y++; } return y + '-' + ('0' + mo).slice(-2); })(b.meta.lastMonth);
@@ -801,6 +809,45 @@
         setP('iban:RO00RZBR0000060000000006', { action: 'transfer', account_id: 'eur' });
         var fxp = X.plan({ lines: pick('fx_exchange', -99.5), parties: prt, accounts: accs, categories: [], txs: [], taken: {} });
         check('extras (rezolvare): transferul intre monede nu se face singur', fxp[pick('fx_exchange', -99.5)[0].id].action === null, fxp[pick('fx_exchange', -99.5)[0].id].text);
+        // depozitele: capitalul = transfer, doar dobanda = venit, chiar daca IBAN-ul depozitului e legat de un cont
+        var accD = accs.concat([{ id: 'dep', name: 'Depozite', type: 'deposit', currency: 'RON', iban: null }, { id: 'loans', name: 'Imprumuturi si depozite (import)', type: 'other', currency: 'RON', iban: null }]);
+        var catD = [{ id: 'c-sal', name: 'Salariu', kind: 'income' }, { id: 'c-dob', name: 'Dobanda', kind: 'income' }];
+        var cap = pick('deposit_capital', 1000)[0], dob = pick('deposit_interest', 12.34)[0], opn = pick('deposit_open', -1000)[0];
+        var prD = {}; prt[cap.party_id].action = null;
+        [cap, opn].forEach(function (l) { prD[l.party_id] = Object.assign({}, prt[l.party_id], { action: 'transfer', account_id: 'dep', category_id: null }); });
+        var old = function (id, kind, amount, note, patch) { return Object.assign(tx(id, kind, '2024-04-13', amount, 'nea', 'import'), { category_id: 'c-sal', merchant: null, note: note || '' }, patch || {}); };
+        var planD = function (txs, parties) { var r = X.plan({ lines: [cap, dob, opn], parties: parties || prD, accounts: accD, categories: catD, txs: txs, taken: {} }); return { cap: r[cap.id], dob: r[dob.id], opn: r[opn.id] }; };
+        var isCap = function (x) { return x.action === 'create' && x.item.tx.kind === 'transfer' && x.item.tx.account_id === 'dep'; };
+        var isDob = function (x) { return x.action === 'create' && x.item.tx.kind === 'income' && x.item.tx.category_id === 'c-dob'; };
+        var d0 = planD([]), said = function (r) { return r.cap.text + ' / ' + r.dob.text + ' / ' + r.opn.text; };
+        check('extras (depozit): capitalul e transfer in ambele sensuri, dobanda e venit in Dobanda, bifate', isCap(d0.cap) && !d0.cap.careful && isDob(d0.dob) && !d0.dob.careful &&
+          d0.opn.action === 'create' && d0.opn.item.tx.to_account_id === 'dep' && !d0.opn.careful, said(d0));
+        var d1 = planD([old('o1', 'income', 1000, 'venit, randul „depo ron” din foaie')]);
+        check('extras (depozit): capitalul nu se leaga de un venit egal din foaie; e nebifat si il semnaleaza', isCap(d1.cap) && d1.cap.careful && /1000\.00 din 13\.04\.2024.*sterge-l/.test(d1.cap.text) &&
+          isDob(d1.dob) && !/sterge-l/.test(d1.dob.text), said(d1));
+        var d2 = planD([old('o2', 'income', 1012.34)]), d3 = planD([old('o3', 'income', 3050, 'venit, randul „lichid depo ron5.17” din foaie')]), d4 = planD([old('o4', 'income', 5000, 'venit, randul „ion” din foaie')]);
+        check('extras (depozit): capital + dobanda la un loc in foaie: ambele linii nebifate, cu venitul de sters', isCap(d2.cap) && d2.cap.careful && isDob(d2.dob) && d2.dob.careful && /sterge-l/.test(d2.dob.text) &&
+          d3.cap.careful && /sterge-l/.test(d3.cap.text) && /sterge-l/.test(d3.dob.text), said(d2) + ' | ' + said(d3));
+        check('extras (depozit): un venit obisnuit din aceeasi luna nu opreste capitalul', isCap(d4.cap) && !d4.cap.careful && !/sterge-l/.test(d4.dob.text), said(d4));
+        var d5 = planD([old('o5', 'income', 1000, 'venit, randul „depo ron” din foaie'), old('o6', 'income', 12.34, 'venit, randul „depo ron” din foaie')]);
+        check('extras (depozit): dobanda trecuta separat in foaie se leaga; capitalul ramane semnalat', d5.dob.action === 'link' && d5.dob.tx.id === 'o6' && /nu Dobanda/.test(d5.dob.text) && isCap(d5.cap) && d5.cap.careful, said(d5));
+        var d6 = planD([old('o7', 'transfer', 1000, 'depozit', { to_account_id: 'loans' })]), d7 = planD([old('o8', 'transfer', 1500, 'depozit', { to_account_id: 'loans' })]);
+        check('extras (depozit): deschiderea se leaga de transferul din foaie si il muta in contul depozitelor; cu alta suma, e nebifata', d6.opn.action === 'link' && d6.opn.tx.id === 'o7' && d6.opn.item.other_account_id === 'dep' && /trece din „Imprumuturi si depozite \(import\)” in „Depozite”/.test(d6.opn.text) &&
+          isCap(d6.cap) && d7.opn.action === 'create' && d7.opn.careful, said(d6) + ' | ' + said(d7));
+        var prI = {}; Object.keys(prD).forEach(function (k) { prI[k] = Object.assign({}, prD[k], { action: 'income', account_id: null }); });
+        var d8 = planD([], prI), d9 = planD([], prt);
+        check('extras (depozit): contrapartida „venit” nu face capitalul venit; nelamurita ia singurul cont de depozite; dobanda se propune oricum', d8.cap.action === null && /transfer/.test(d8.cap.text) && isDob(d8.dob) && isCap(d9.cap) && isDob(d9.dob), said(d8) + ' | ' + said(d9));
+        // intoarcerea trecuta in foaie ca transfer cu minus; un transfer de mana sau legat si de alt extras nu se muta
+        var sheetBack = old('o9', 'transfer', 1000, 'depozit', { account_id: 'loans', to_account_id: 'nea' }), out1 = { to_account_id: 'loans' };
+        var d10 = planD([sheetBack]), d11 = planD([Object.assign(old('o10', 'transfer', 1000, 'depozit', out1), { source: 'manual', date: opn.date })]);
+        var d12 = X.plan({ lines: [opn], parties: prD, accounts: accD, categories: catD, txs: [old('o11', 'transfer', 1000, 'depozit', out1)], taken: { cash: { o11: true } } })[opn.id];
+        check('extras (depozit): intoarcerea din foaie se muta si ea in contul depozitelor; transferul de mana sau legat de alt extras, nu',
+          d10.cap.action === 'link' && d10.cap.item.other_account_id === 'dep' && d11.opn.action === 'link' && !d11.opn.item.other_account_id && /ramane cu/.test(d11.opn.text) &&
+          d12.action === 'link' && !d12.item.other_account_id, said(d10) + ' | ' + d11.opn.text + ' | ' + d12.text);
+        var noDep = [accs, accD.concat([{ id: 'dep2', name: 'Alt depozit', type: 'deposit', currency: 'RON', iban: null }])].map(function (list) {
+          return X.plan({ lines: [cap], parties: prt, accounts: list, categories: catD, txs: [], taken: {} })[cap.id]; });
+        check('extras (depozit): fara cont de depozite, sau cu doua, se cere alegerea', noDep.every(function (r) { return r.action === null && /felul „Depozit”/.test(r.text); }), noDep[0].text);
+
         // „Altfel…” pe o singura linie (B.extras.custom): alegerea de mana, verificata, in locul propunerii
         var cats2 = [{ id: 'c-casa', name: 'Casa', kind: 'expense' }, { id: 'c-sal', name: 'Salariu', kind: 'income' }];
         var tags2 = [{ id: 'g1', name: 'gospodaria bunicilor', active: true }], co = { accounts: accs, categories: cats2, tags: tags2 };

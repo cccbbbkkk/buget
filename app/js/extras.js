@@ -442,11 +442,17 @@
   //      la legare miscarea trece pe contul extrasului si ia ziua din extras doar in aceeasi luna (luna din foaie nu se schimba);
   //   2. altfel, ce spune contrapartida: miscare noua (cheltuiala, venit, transfer catre / din contul ei) sau ignorare;
   //   3. altfel nimic: contrapartida este de lamurit (sau transferul nu se poate face singur, de exemplu intre monede).
+  // Depozitele (hotarat de utilizator, 2026-12-24): capitalul e transfer, la deschidere si la scadenta; doar dobanda e venit, chiar daca
+  // IBAN-ul depozitului e legat de un cont. Deci capitalul nu se leaga de un venit, iar daca foaia l-a trecut ca venit (singur sau
+  // adunat cu dobanda), linia ramane nebifata si spune ce venit trebuie sters intai, ca banii sa nu se numere de doua ori.
+  // La legarea de un transfer din foaie, capatul lui din „Imprumuturi si depozite (import)” trece in contul depozitelor (other_account_id, 0013).
   // o: { lines, parties: {id: contrapartida}, accounts, categories, txs (miscarile din jurul datelor liniilor),
   //      taken: {accountId: {txId: true}} (miscari deja legate de linii ale contului), days (implicit 3) }
   // Intoarce {lineId: { action: 'link'|'create'|'ignore'|null, text, item (pentru bank_lines_apply, fara line_id), tx? }}.
   var UNKNOWN_DAY = '13';
   var MOVABLE = { current: 1, savings: 1, other: 1 };
+  var DEPOSIT_KIND = { deposit_open: 'transfer', deposit_capital: 'transfer', deposit_interest: 'income' }; // felul miscarii de care se poate lega
+  function saysDeposit(t) { return /\bdep(o|oz[a-z]*)?\b/.test(norm((t.note || '') + ' ' + (t.merchant || ''))); }
   function plan(o) {
     var days = o.days || 3, acc = {}, cat = {}, out = {}, byCents = {}, pairs = [];
     o.accounts.forEach(function (a) { acc[a.id] = a; });
@@ -455,6 +461,15 @@
     var diffDays = function (a, b) { return Math.round(Math.abs(Date.UTC(+a.slice(0, 4), +a.slice(5, 7) - 1, +a.slice(8, 10)) - Date.UTC(+b.slice(0, 4), +b.slice(5, 7) - 1, +b.slice(8, 10))) / 86400000); };
     var dmy = function (d) { return d.slice(8, 10) + '.' + d.slice(5, 7) + '.' + d.slice(0, 4); };
     var name = function (id) { return acc[id] ? acc[id].name : 'un cont sters'; };
+
+    // Contul in care se tin depozitele, pentru o linie de depozit: cel ales la „Cu cine”; daca acolo nu s-a ales nimic si portofelul
+    // are un singur cont activ de felul „Depozit” in moneda extrasului, acela (fiecare depozit are alt IBAN, deci ar fi multe de ales).
+    function depositAccount(l) {
+      var p = o.parties[l.party_id], mine = acc[l.account_id];
+      if (p && p.action) return p.action === 'transfer' ? acc[p.account_id] || null : null;
+      var list = o.accounts.filter(function (a) { return a.type === 'deposit' && a.active !== false && mine && a.currency === mine.currency && a.id !== mine.id; });
+      return list.length === 1 ? list[0] : null;
+    }
 
     // suma care trebuie sa fie pe linie, cu semn, si contul care este „partea” extrasului, pentru o miscare existenta
     o.txs.forEach(function (t) {
@@ -466,9 +481,12 @@
     o.lines.forEach(function (l) {
       (byCents[c100(l.amount)] || []).forEach(function (x) {
         var t = x.t;
+        if (DEPOSIT_KIND[l.kind] && t.kind !== DEPOSIT_KIND[l.kind]) return;
         if (o.taken && o.taken[l.account_id] && o.taken[l.account_id][t.id]) return;
         var own = x.side === l.account_id, a = acc[x.side];
         if (!own && (!a || a.iban || !MOVABLE[a.type])) return;
+        // capatul „depozit” al unui transfer nu e contul extrasului: la o prelungire, capitalul intors ar lua locul depunerii noi
+        if (!own && DEPOSIT_KIND[l.kind] && (/depozit/.test(norm(a.name)) || ((o.parties[l.party_id] || {}).account_id === a.id))) return;
         var diff = diffDays(t.date, l.date);
         var unknown = t.source === 'import' && t.date.slice(8, 10) === UNKNOWN_DAY && t.date.slice(0, 7) === l.date.slice(0, 7);
         if (diff > days && !unknown) return;
@@ -479,7 +497,7 @@
     // lunile care au miscari din importul foii: acolo o cheltuiala / un venit nou poate dubla ceva trecut altfel in foaie
     var sheetMonths = {};
     o.txs.forEach(function (t) { if (t.source === 'import') sheetMonths[t.date.slice(0, 7)] = true; });
-    var usedLine = {}, usedTx = {};
+    var usedLine = {}, usedTx = {}; // ce s-a legat deja
     pairs.forEach(function (p) {
       var key = p.l.account_id + '|' + p.t.id;
       if (usedLine[p.l.id] || usedTx[key]) return;
@@ -493,13 +511,69 @@
       var sameMonth = t.date.slice(0, 7) === p.l.date.slice(0, 7), moveDate = sameMonth && t.date !== p.l.date;
       if (moveDate) changes.push('data ' + dmy(t.date) + ' devine ' + dmy(p.l.date) + (p.unknown ? ' (in foaie ziua nu era scrisa)' : ''));
       else if (!sameMonth) changes.push('data ramane ' + dmy(t.date) + ' (in extras e ' + dmy(p.l.date) + ', in alta luna; luna din foaie nu se schimba)');
-      out[p.l.id] = { action: 'link', tx: t, item: { action: 'link', transaction_id: t.id, set_account: !p.own, set_date: moveDate },
+      if (p.l.kind === 'deposit_interest' && norm(cat[t.category_id]) !== 'dobanda') changes.push('categoria ramane cea din miscare, nu Dobanda');
+      var item = { action: 'link', transaction_id: t.id, set_account: !p.own, set_date: moveDate };
+      // transferul importat din foaie sta in „Imprumuturi si depozite (import)”: capatul acela trece in contul depozitelor
+      var dest = DEPOSIT_KIND[p.l.kind] === 'transfer' ? depositAccount(p.l) : null, end = p.l.amount < 0 ? t.to_account_id : t.account_id;
+      if (dest && dest.id !== end) {
+        var elsewhere = Object.keys(o.taken || {}).some(function (a) { return o.taken[a][t.id]; }); // legat si de extrasul altui cont
+        if (t.source === 'import' && !elsewhere && acc[end] && acc[end].currency === dest.currency) {
+          item.other_account_id = dest.id;
+          changes.push('trece din „' + name(end) + '” in „' + dest.name + '”');
+        } else changes.push('ramane cu „' + name(end) + '”, nu cu „' + dest.name + '”');
+      }
+      out[p.l.id] = { action: 'link', tx: t, item: item,
         text: 'Leaga de ' + what + (label ? ' „' + label + '”' : '') + ' din ' + dmy(t.date) + (changes.length ? ': ' + changes.join(', ') : ' (deja pe acest cont, aceeasi zi)') };
     });
 
+    // Miscarea din foaie care pare sa cuprinda deja linia depozitului, desi suma nu e aceeasi (sau e trecuta ca venit); altfel null.
+    function inSheet(l) {
+      var c = Math.abs(c100(l.amount)), near = function (a, b) { return Math.abs(a - b) <= 100; }; // foaia poate fi rotunjita la leu
+      var pair = o.lines.filter(function (x) {
+        return l.party_id && x.party_id === l.party_id && diffDays(x.date, l.date) <= days &&
+          x.kind === (l.kind === 'deposit_capital' ? 'deposit_interest' : l.kind === 'deposit_interest' ? 'deposit_capital' : '');
+      })[0];
+      var other = pair ? c100(pair.amount) : 0;
+      return o.txs.filter(function (t) {
+        if (t.source === 'bank' || t.kind !== (l.kind === 'deposit_open' ? 'transfer' : 'income')) return false;
+        if (usedTx[l.account_id + '|' + t.id] || (o.taken && o.taken[l.account_id] && o.taken[l.account_id][t.id])) return false;
+        if (t.date.slice(0, 7) !== l.date.slice(0, 7) && diffDays(t.date, l.date) > days) return false;
+        var v = c100(t.amount), dep = saysDeposit(t);
+        if (l.kind === 'deposit_open') return dep;
+        if (other && near(v, c + other)) return true;
+        if (l.kind === 'deposit_capital') return near(v, c) || (dep && v > c);
+        return dep && (near(v, c) || v > (other ? other + 100 : c));
+      })[0] || null;
+    }
+
     o.lines.forEach(function (l) {
       if (out[l.id]) return;
-      var p = o.parties[l.party_id], c = c100(l.amount), who = p ? p.name || '-' : '-';
+      var p = o.parties[l.party_id], dk = DEPOSIT_KIND[l.kind], twice = ''; // twice: capitalul care pare trecut deja altfel
+      if (dk) {
+        var dp = p, old = inSheet(l), acct = depositAccount(l);
+        var warn = !old ? '' : '. In portofel e deja ' + (old.kind === 'income' ? 'venitul' : 'transferul') + ' de ' + (c100(old.amount) / 100).toFixed(2) + ' din ' + dmy(old.date) +
+          (dk === 'transfer' && old.kind === 'transfer' ? ', cu alta suma: verifica intai sa nu fie acelasi depozit' : ', care pare sa cuprinda si banii acestia: sterge-l intai, altfel se numara de doua ori');
+        if (dp && dp.action === 'ignore') { /* mai jos: se ignora */ }
+        else if (dk === 'income') {
+          var own = dp && dp.action === 'income' && dp.category_id ? dp.category_id : null;
+          var interest = own || ((o.categories || []).filter(function (x) { return norm(x.name) === 'dobanda' && (!x.kind || x.kind === 'income'); })[0] || {}).id || null;
+          var inMonth = !!sheetMonths[l.date.slice(0, 7)];
+          out[l.id] = { action: 'create', item: { action: 'create', tx: { kind: 'income', category_id: interest, merchant: null, note: 'dobanda la depozit' } },
+            text: 'Venit nou' + (cat[interest] ? ' · ' + cat[interest] : ' · fara categorie') + ' · dobanda la depozit' +
+              (warn || (inMonth ? '. Luna exista in foaie: verifica intai sa nu fie trecuta acolo altfel' : '')), careful: !!old || inMonth };
+          return;
+        } else if (dp && dp.action && dp.action !== 'transfer') {
+          out[l.id] = { action: null, text: 'De lamurit: capitalul unui depozit e transfer; alege la „Cu cine” „transfer” si contul pentru „' + (dp.name || '-') + '”' };
+          return;
+        } else if (acct) {
+          twice = warn;
+          if (!dp || !dp.action) p = { action: 'transfer', account_id: acct.id, name: dp && dp.name };
+        } else if (!dp || !dp.action) {
+          out[l.id] = { action: null, text: 'De lamurit: adauga in portofel un cont de felul „Depozit” (unul singur se ia de la sine) sau alege contul la „Cu cine”' };
+          return;
+        }
+      }
+      var c = c100(l.amount), who = p ? p.name || '-' : '-';
       if (!p || !p.action) { out[l.id] = { action: null, text: 'De lamurit: spune la „Cu cine” ce inseamna „' + who + '”' }; return; }
       if (p.action === 'ignore') { out[l.id] = { action: 'ignore', item: { action: 'ignore' }, text: 'Se ignora (asa ai ales pentru „' + who + '”)' }; return; }
       if (p.action === 'transfer') {
@@ -511,7 +585,7 @@
           return;
         }
         var tr = c < 0 ? { kind: 'transfer', to_account_id: other.id } : { kind: 'transfer', account_id: other.id };
-        out[l.id] = { action: 'create', item: { action: 'create', tx: tr }, text: 'Transfer nou ' + (c < 0 ? 'catre' : 'din') + ' „' + other.name + '”' };
+        out[l.id] = { action: 'create', item: { action: 'create', tx: tr }, text: 'Transfer nou ' + (c < 0 ? 'catre' : 'din') + ' „' + other.name + '”' + twice, careful: !!twice };
         return;
       }
       var kind = p.action, retur = (kind === 'expense') === (c > 0);

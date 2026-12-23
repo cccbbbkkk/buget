@@ -46,7 +46,7 @@
       var from = addDays(open[0].date.slice(0, 8) + '01', -(DAYS + 2)), last = open[open.length - 1].date;
       var to = addDays(addDays(last.slice(0, 8) + '01', 40).slice(0, 8) + '01', DAYS + 2);
       txs = await all(function () {
-        return db.from('transactions').select('id, kind, date, amount, tip, account_id, to_account_id, to_amount, merchant, category_id, source')
+        return db.from('transactions').select('id, kind, date, amount, tip, account_id, to_account_id, to_amount, merchant, note, category_id, source')
           .eq('wallet_id', w).is('deleted_at', null).gte('date', from).lt('date', to).order('date').order('id');
       });
     }

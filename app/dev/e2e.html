@@ -458,6 +458,24 @@
           cT.account_id === bAcc.id && cT.to_account_id === nAcc.id && cT.note === 'restituire e2e', JSON.stringify(viaCustom) + ' / ' + cTx.length);
         must(await db.rpc('bank_lines_apply', { p_wallet: wallet, p_items: [{ line_id: lExp.id, action: 'reset' }, { line_id: lTr.id, action: 'reset' }] }), 'anularea alegerilor');
 
+        // un depozit din foaie (0013): la legare, celalalt capat al transferului trece in contul depozitelor; anularea il pune la loc
+        var dAcc = { id: crypto.randomUUID(), name: 'Test depozite ' + stamp }, oAcc = { id: crypto.randomUUID(), name: 'Test imprumuturi ' + stamp }, dTx = crypto.randomUUID();
+        must(await db.from('accounts').insert([{ id: dAcc.id, wallet_id: wallet, name: dAcc.name, type: 'deposit', currency: 'RON' }, { id: oAcc.id, wallet_id: wallet, name: oAcc.name, type: 'other', currency: 'RON' }]), 'conturi pentru depozit');
+        made.accounts.push(dAcc.id, oAcc.id);
+        must(await db.from('transactions').insert({ id: dTx, wallet_id: wallet, kind: 'transfer', date: lTr.date, account_id: nAcc.id, to_account_id: oAcc.id, amount: -Number(lTr.amount), tip: 0, note: 'depozit e2e' }), 'transfer din foaie');
+        made.tx.push(dTx);
+        var linkDep = function (other) { return db.rpc('bank_lines_apply', { p_wallet: wallet, p_items: [{ line_id: lTr.id, action: 'link', transaction_id: dTx, set_account: true, other_account_id: other }] }); };
+        var ends = async function () { return must(await db.from('transactions').select('account_id, to_account_id').eq('id', dTx).single(), 'capetele transferului'); };
+        var badEnd = await linkDep(bAcc.id);
+        if (!badEnd.error) must(await db.rpc('bank_lines_apply', { p_wallet: wallet, p_items: [{ line_id: lTr.id, action: 'reset' }] }), 'fara 0013: capatul gresit a fost ignorat, legarea se anuleaza');
+        must(await linkDep(dAcc.id), 'legarea depozitului');
+        var e1 = await ends();
+        must(await db.rpc('bank_lines_apply', { p_wallet: wallet, p_items: [{ line_id: lTr.id, action: 'reset' }] }), 'anularea depozitului');
+        var e2 = await ends();
+        check('extras (depozit): legarea muta ambele capete, anularea le pune la loc, contul extrasului e refuzat la celalalt capat (migrarea 0013)', !!badEnd.error &&
+          e1.account_id === bAcc.id && e1.to_account_id === dAcc.id && e2.account_id === nAcc.id && e2.to_account_id === oAcc.id, (badEnd.error && badEnd.error.message) || 'fara refuz');
+        must(await db.from('transactions').delete().eq('id', dTx), 'stergere transfer depozit');
+
         // stergerea extrasului: anuleaza ce a ramas (venitul, linia ignorata) si scoate liniile; soldurile revin
         var gone = must(await db.rpc('delete_statement', { p_statement: r1.statement_id }), 'stergere extras');
         var leftLines = await db.from('bank_lines').select('id', { count: 'exact', head: true }).eq('wallet_id', wallet).eq('account_id', bAcc.id);
