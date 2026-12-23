@@ -925,25 +925,25 @@
         check('demo: sold real', s.luniCuSoldReal === 17, String(s.luniCuSoldReal));
         check('demo: fara avertismente', s.avertismente.length === 0, s.avertismente.join(' | '));
 
-        // regula veniturilor: un numar scris de mana „la inceput” e venit; o celula din aceeasi luna, doar cat timp luna nu aduna luna dinainte
+        // regula veniturilor: doar o celula din alta luna e soldul purtat; un numar scris de mana sau o celula din aceeasi luna sunt bani intrati
         (function () {
-          var wb = B.demo.build(), K = B.xlsx.key, m0 = demo.months[0], m3 = demo.months[3];
+          var wb = B.demo.build(), K = B.xlsx.key, L = B.xlsx.indexToCol, m0 = demo.months[0], m3 = demo.months[3];
           function near(x, y) { return Math.abs(x - y) < 0.011; }
           var free0 = m0.accounts.filter(function (a) { return a.kind === 'cont' && !a.formula; });
-          var carried3 = m3.accounts.filter(function (a) { return a.kind === 'cont' && /^[A-Z]+\d+$/.test(a.formula); })[0];
-          wb.cells.set(K(free0[0].row, m0.cols.valoare), { v: 321, f: '' });                       // numar, luna fara purtare
-          wb.cells.set(K(free0[1].row, m0.cols.valoare), { v: 45, f: '40+' + B.xlsx.indexToCol(m0.cols.valoare) + '200' }); // celula din aceeasi luna
+          var pure3 = m3.accounts.filter(function (a) { return a.kind === 'cont' && /^[A-Z]+\d+$/.test(a.formula); });
+          wb.cells.set(K(free0[0].row, m0.cols.valoare), { v: 321, f: '' });                                  // numar, luna fara purtare
+          wb.cells.set(K(free0[1].row, m0.cols.valoare), { v: 45, f: '40+' + L(m0.cols.valoare) + '200' });   // numar + celula din aceeasi luna
           wb.cells.set(K(200, m0.cols.valoare), { v: 5, f: '' });
-          wb.cells.set(K(carried3.row, m3.cols.valoare), { v: 777, f: '' });                       // numar, luna care poarta solduri
-          var other3 = m3.accounts.filter(function (a) { return a.kind === 'cont' && a.row !== carried3.row && /^[A-Z]+\d+$/.test(a.formula); })[0];
-          wb.cells.set(K(other3.row, m3.cols.valoare), { v: 9, f: B.xlsx.indexToCol(m3.cols.valoare) + '201' }); // celula din aceeasi luna, luna care poarta solduri
+          wb.cells.set(K(pure3[0].row, m3.cols.valoare), { v: 777, f: '' });                                  // numar, luna care poarta solduri
+          wb.cells.set(K(pure3[1].row, m3.cols.valoare), { v: 9, f: L(m3.cols.valoare) + '201' });            // celula din aceeasi luna, in afara soldurilor
           wb.cells.set(K(201, m3.cols.valoare), { v: 9, f: '' });
+          wb.cells.set(K(pure3[2].row, m3.cols.valoare), { v: 777, f: L(m3.cols.valoare) + pure3[0].row });   // alt rand de sold din aceeasi luna
           var d2 = B.chelt.analyze(wb), a0 = d2.months[0], a3 = d2.months[3];
           var src = function (m, s) { return m.incomes.filter(function (i) { return i.source === s; }).map(function (i) { return i.amount; }).join(','); };
           check('demo: numar scris de mana = venit, in luna care nu aduna luna dinainte', !a0.carries && src(a0, 'numar') === '321' && near(a0.incomeReceived, m0.incomeReceived + 321 + 45), src(a0, 'numar'));
-          check('demo: celula din aceeasi luna = venit in luna care nu aduna luna dinainte', src(a0, 'celula') === '5' && a0.unclear.length === 0, src(a0, 'celula'));
-          check('demo: numar scris de mana = venit si intr-o luna care poarta soldurile', a3.carries && src(a3, 'numar') === '777' && near(a3.incomeReceived, m3.incomeReceived + 777), src(a3, 'numar'));
-          check('demo: celula din aceeasi luna, intr-o luna care poarta soldurile: semnalata, nu venit', a3.unclear.length === 1 && a3.unclear[0].row === other3.row && src(a3, 'celula') === '' && d2.warnings.length === 1 && d2.warnings[0].indexOf(a3.key) > 0, d2.warnings.join(' | '));
+          check('demo: celula din aceeasi luna = venit', src(a0, 'celula') === '5' && src(a3, 'celula') === '9', src(a0, 'celula') + ' | ' + src(a3, 'celula'));
+          check('demo: numar scris de mana = venit si intr-o luna care poarta soldurile', a3.carries && src(a3, 'numar') === '777', src(a3, 'numar'));
+          check('demo: alt rand de sold din aceeasi luna nu e venit; regula nu da avertismente', near(a3.incomeReceived, m3.incomeReceived + 777 + 9) && d2.warnings.length === 0, d2.warnings.join(' | '));
         })();
         check('demo: averea in EUR citita', demo.months.filter(function (m) { return m.recon.netWorthEur !== null; }).length === 17);
         chartsCheck('demo', demo);
