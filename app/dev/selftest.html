@@ -18,6 +18,7 @@
   <script src="../js/charts.js"></script>
   <script src="../js/import.js"></script>
   <script src="../js/bridge.js"></script>
+  <script src="../js/avere.js"></script>
   <script src="../js/xlsxwrite.js"></script>
   <script src="../js/export.js"></script>
   <script src="../js/extras.js"></script>
@@ -495,7 +496,57 @@
         st.data = keep.data; st.month = keep.month; st.wb = keep.wb; st.monthView = keep.view; st.chartYear = keep.y; st.chartMonth = keep.mo;
         check(name + ': punte, toate taburile se deseneaza peste datele din portofel (si situatia unui comerciant)', broken.length === 0, broken.join('; '));
         log.push(name + ': punte ' + JSON.stringify({ luni: b.months.length, linii: b.lines.length, categorii: b.categories.length, comercianti: b.merchants.length, randuri: b.meta.totalRow - 2 }));
+        wealthCheck(name, d, B.bridge.build(raw));
         return b2;
+      }
+      // Averea (js/avere.js): calculul lunii se inchide, iar un depozit nu schimba averea nici la depunere, nici la scadenta.
+      function wealthCheck(name, d, viaBridge) {
+        var near = function (a, b, tol) { return a !== null && b !== null && Math.abs(a - b) <= (tol || 0.05); }, W = B.avere.compute(d), bad = [];
+        W.months.forEach(function (r) {
+          if (r.adus !== null && r.lipsa !== null && !near(r.lipsa, r.m.recon.nuSunt)) bad.push(r.key + ' diferenta');
+          if (r.gasit !== null && !near(r.laVedere, r.m.recon.sunt)) bad.push(r.key + ' la vedere');
+          if (r.avere !== null && !near(r.avere, r.laVedere + r.deoparte)) bad.push(r.key + ' avere');
+          if (!near(r.depus - r.intors + r.valuta + r.credit + r.alte, r.m.cheltuit - r.m.cheltuitFaraTransferuri)) bad.push(r.key + ' Datorii');
+        });
+        check(name + ': avere, calculul fiecarei luni se inchide (diferenta = cea din foaie, Datorii impartite complet)', W.months.length > 0 && W.from >= 0 && bad.length === 0, bad.slice(0, 5).join('; '));
+        var V = B.avere.compute(viaBridge), off = W.months.filter(function (r, k) { var v = V.months[k]; return !v || v.key !== r.key || (r.avere !== null && !near(r.avere, v.avere)) || (r.adus !== null && !near(r.adus, v.adus)) || !near(r.deoparte, v.deoparte); });
+        check(name + ': avere, aceleasi cifre din foaie si din portofel', off.length === 0, off.slice(0, 5).map(function (r) { return r.key; }).join(', '));
+        var st = B.app.state, keep = [st.data, st.month, st.avereYear], broken = [];
+        st.data = d;
+        [0, W.from, W.months.length - 1].forEach(function (k) {
+          st.month = W.months[k].m.index; st.avereYear = 'all';
+          var box = document.createElement('div');
+          [].concat(B.app.views.avere(d)).forEach(function (n) { if (n) box.appendChild(n); });
+          if (/NaN|undefined|Infinity/.test(box.innerHTML) || box.querySelectorAll('svg').length !== 1) broken.push(W.months[k].key);
+        });
+        st.data = keep[0]; st.month = keep[1]; st.avereYear = keep[2];
+        check(name + ': avere, ecranul se deseneaza', broken.length === 0, broken.join(', '));
+        var cnt = {}; W.months.forEach(function (r) { ['depus', 'intors', 'valuta', 'credit', 'alte'].forEach(function (k) { if (r[k]) cnt[k] = (cnt[k] || 0) + 1; }); });
+        log.push(name + ': avere, luni cu fiecare fel ' + JSON.stringify(cnt) + ', incasari de depozit trecute ca venit ' + W.suspects.length + ', prima luna cu calcul ' + W.months[W.from].key);
+      }
+      // Un depozit inventat, peste punte: depus in martie, intors in mai; foaia avea capitalul si dobanda la un loc, ca venit sters intre timp.
+      function depositWealthCheck() {
+        var A = [{ id: 'c', name: 'Curent', type: 'current', currency: 'RON' }, { id: 'd', name: 'Depozite', type: 'deposit', currency: 'RON' }], C = [{ id: 'k', name: 'Hrana', kind: 'expense', sort_order: 1 }, { id: 'v', name: 'Salariu', kind: 'income' }, { id: 'b', name: 'Dobanda', kind: 'income' }];
+        var T = function (id, kind, date, amount, more) { return Object.assign({ id: id, kind: kind, date: date, amount: amount, tip: 0, merchant: null, note: null, account_id: 'c', to_account_id: null, to_amount: null, category_id: kind === 'expense' ? 'k' : kind === 'income' ? 'v' : null, import_ref: null }, more || {}); };
+        var S = function (month, kind, amount) { return { month: month + '-01', kind: kind, amount: amount, expected: null, label: null, import_ref: month }; };
+        // [luna, „ar trebui” din foaie (adus + venituri), gasit]; in mai foaia are 1000 adus + 500 venit + 1010 capital si dobanda
+        var tx = [T('open', 'transfer', '2024-03-05', 1000, { to_account_id: 'd' })], snaps = [];
+        [['2024-02', 2500, 2000], ['2024-03', 2500, 1000], ['2024-04', 1500, 1000], ['2024-05', 2510, 2010]].forEach(function (x, i) {
+          tx.push(T('v' + i, 'income', x[0] + '-01', 500, { import_ref: x[0] + ' B9 v1' }), T('e' + i, 'expense', x[0] + '-10', 500, { merchant: 'magazin', import_ref: x[0] + ' B3' }));
+          snaps.push(S(x[0], 'expected_total', x[1]), S(x[0], 'actual_total', x[2]));
+        });
+        var whole = T('sters', 'income', '2024-05-13', 1010, { import_ref: '2024-05 B9 v2', note: 'venit, randul „depo ron” din foaie' });
+        var run = function (extra, gone) { return B.avere.compute(B.bridge.build({ accounts: A, categories: C, transactions: tx.concat(extra), snapshots: snaps, deletedIncomes: gone })); };
+        var fixed = run([T('cap', 'transfer', '2024-05-05', 1000, { account_id: 'd', to_account_id: 'c' }), T('dob', 'income', '2024-05-05', 10, { category_id: 'b' })], [Object.assign({ deleted_at: 'x' }, whole)]);
+        var f = function (w, k) { return w.months.map(function (r) { return r[k]; }).join(); };
+        check('avere: depozitul nu schimba averea la depunere; la scadenta creste doar cu dobanda', f(fixed, 'avere') === '2000,2000,2000,2010' && f(fixed, 'laVedere') === '2000,1000,1000,2010' && f(fixed, 'deoparte') === '0,1000,1000,0', f(fixed, 'avere') + ' | ' + f(fixed, 'laVedere') + ' | ' + f(fixed, 'deoparte'));
+        check('avere: dupa inlocuirea venitului cu transferul, luna ramane fara diferenta si fara bani dublati', f(fixed, 'lipsa') === '0,0,0,0' && fixed.months[3].adus === 1000 && fixed.months[3].intrat === 510 && fixed.months[3].intors === 1000 && !fixed.suspects.length, f(fixed, 'lipsa'));
+        var old = run([whole], []);
+        check('avere: capitalul trecut inca intreg ca venit e semnalat', old.suspects.length === 1 && old.suspects[0].month.key === '2024-05' && f(old, 'lipsa') === '0,0,0,0', String(old.suspects.length));
+        var next = run([T('n1', 'income', '2024-06-02', 700), T('n2', 'expense', '2024-06-03', 200)], []).months[4];
+        check('avere: o luna noua, fara sold gasit, porneste de la soldul dinainte si e marcata „calculat”', next.adus === 2010 && next.laVedere === 2510 && next.calculat, JSON.stringify([next.adus, next.laVedere]));
+        var kinds = [['depozit 5', 'depozit'], ['dep ron', 'depozit'], ['eur 8.9', 'valuta'], ['ramb pc', 'credit'], ['ramb ion', 'alte'], ['card', 'alte'], ['imprumut eur', 'alte'], ['departe', 'alte']];
+        check('avere: felul randurilor din Datorii', kinds.every(function (k) { return B.avere.kindOf({ label: k[0] }) === k[1]; }), kinds.map(function (k) { return B.avere.kindOf({ label: k[0] }); }).join());
       }
       function showCharts(d) {
         var p = new URLSearchParams(location.search);
@@ -1042,6 +1093,7 @@
         await statementCheck();
         await realStatements();
         bridgeCheck('demo', demo, importCheck('demo', demo));
+        depositWealthCheck();
         showCharts(demo);
         log.push('demo: ' + JSON.stringify(s));
 

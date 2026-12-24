@@ -260,7 +260,7 @@
 
   // ---------- taburi ----------
   var TABS = [
-    ['rezumat', 'Rezumat'], ['grafice', 'Grafice'], ['luni', 'Pe luni'], ['luna', 'Detaliu luna'], ['comercianti', 'Comercianti'],
+    ['rezumat', 'Rezumat'], ['grafice', 'Grafice'], ['avere', 'Avere'], ['luni', 'Pe luni'], ['luna', 'Detaliu luna'], ['comercianti', 'Comercianti'],
     ['venituri', 'Venituri si solduri'], ['verificari', 'Verificari']
   ];
   function render() {
@@ -837,6 +837,92 @@
     return h('div', { class: 'card' }, h('h2', null, title), sub ? h('p', { class: 'muted' }, sub) : null, Array.prototype.slice.call(arguments, 2));
   }
 
+  // Averea: calculul lunii alese (adus + intrat - cheltuit = ramas), evolutia in timp si toate lunile. Socoteala e in avere.js.
+  VIEWS.avere = function (d) {
+    var C = B.charts, w = B.avere.compute(d), all = w.months, wallet = isWallet(d);
+    if (!all.length) return h('div', { class: 'card' }, h('p', { class: 'muted' }, 'Nu exista luni cu miscari.'));
+    var r = all[Math.min(state.month, all.length - 1)], i = all.indexOf(r), before = all[i - 1] || null;
+    var go = function (n) { state.month = all[n].m.index; render(); };
+    var delta = function (k) {
+      if (!before || r[k] === null || before[k] === null) return null;
+      var v = r[k] - before[k];
+      if (Math.abs(v) < 0.5) return 'la fel ca in ' + before.label;
+      return (v < 0 ? '−' : '+') + f0(Math.abs(v)) + ' fata de ' + before.label;
+    };
+    var picker = h('div', { class: 'row' },
+      h('button', { type: 'button', disabled: i === 0, 'aria-label': 'Luna anterioara', onclick: function () { go(i - 1); } }, '‹'),
+      h('select', { 'aria-label': 'Luna', onchange: function (ev) { go(parseInt(ev.target.value, 10)); } },
+        all.map(function (x, k) { return h('option', { value: k, selected: k === i }, x.label); })),
+      h('button', { type: 'button', disabled: i === all.length - 1, 'aria-label': 'Luna urmatoare', onclick: function () { go(i + 1); } }, '›'),
+      h('button', { type: 'button', onclick: function () { openMonth(r.m.index); } }, 'Detaliul lunii'));
+
+    function row(sign, name, v, why, strong) {
+      return h('tr', strong ? { style: 'font-weight:600' } : null, td(sign), td(name), td(f0(v), 'n'), h('td', { class: 'muted', style: 'font-weight:400' }, why || ''));
+    }
+    var missing = function (v) { return v === null ? '-' : Math.abs(v) < 1 ? '0' : v > 0 ? 'lipsesc ' + f0(v) : 'in plus ' + f0(-v); };
+    var steps = [];
+    if (r.adus !== null) steps.push(row('', 'Adus din luna dinainte', r.adus, r.gap !== null && Math.abs(r.gap) >= 1 ? 'cu ' + f0(Math.abs(r.gap)) + (r.gap > 0 ? ' mai mult' : ' mai putin') + ' decat soldul gasit in ' + before.label
+      : r.m.recon.carry === null ? 'soldul de la sfarsitul lui ' + before.label : ''));
+    steps.push(row('+', 'Intrat', r.intrat, 'veniturile lunii'));
+    if (r.intors) steps.push(row('+', 'Intors din depozite', r.intors, 'capitalul; dobanda e la venituri'));
+    steps.push(row('−', 'Cheltuit', r.cheltuit, 'fara Datorii'));
+    if (r.depus) steps.push(row('−', 'Pus in depozite', r.depus, ''));
+    if (r.valuta) steps.push(row('−', 'Valuta cumparata', r.valuta, 'la suma platita in lei'));
+    if (r.credit) steps.push(row('−', 'Rambursari de credit', r.credit, ''));
+    if (r.alte) steps.push(row('−', 'Alte Datorii', r.alte, r.other.map(function (l) { return l.label; }).join('; ')));
+    if (r.arRamane !== null) steps.push(row('=', 'Ar trebui sa ramana', r.arRamane, '', true));
+    steps.push(row('', 'Gasit in conturi', r.gasit, r.gasit === null ? 'luna nu are solduri notate' : '', true));
+    if (r.lipsa !== null) steps.push(h('tr', null, td(''), td('Diferenta neexplicata'), td(missing(r.lipsa), 'n'), td('')));
+    var found = (r.m.accounts || []).filter(function (a) { return a.real !== null && a.real !== 0; });
+
+    var years = yearsOf(all.map(function (x) { return x.m; }));
+    if (state.avereYear !== 'all' && years.indexOf(state.avereYear) < 0) state.avereYear = years[years.length - 1];
+    var shown = all.filter(function (x) { return state.avereYear === 'all' || x.key.slice(0, 4) === state.avereYear; });
+    var total = function (fn) { return td(f0(sum(shown, fn)), 'n'); };
+    var aside = function (x) { return x.depus - x.intors + x.valuta; }, gone = function (x) { return x.credit + x.alte; };
+
+    var series = [{ name: 'Avere', color: C.COLORS[0], values: all.map(function (x) { return x.avere; }) },
+      { name: 'La vedere', color: C.COLORS[1], values: all.map(function (x) { return x.laVedere; }) }];
+    var januaries = [];
+    all.forEach(function (x, k) { if (k === 0 || x.key.slice(5) === '01') januaries.push(k); });
+    if (januaries.length > 1 && januaries[1] - januaries[0] < 4) januaries.shift();
+    var anyCalc = all.some(function (x) { return x.calculat && x.laVedere !== null; }), low = all.some(function (x) { return x.deoparte < -1; });
+
+    return [
+      w.suspects.length ? h('div', { class: 'card' }, h('p', { class: 'note' }, (w.suspects.length === 1 ? 'O incasare dintr-un rand de depozit e trecuta intreaga ca venit' : w.suspects.length + ' incasari din randuri de depozit sunt trecute intregi ca venit') +
+        ' (' + w.suspects.map(function (x) { return x.month.label; }).filter(function (x, k, a) { return a.indexOf(x) === k; }).join(', ') + '). Pana cand capitalul devine transfer, banii apar de doua ori: la „La vedere” si la „Pus deoparte”.' +
+        (wallet ? ' Se rezolva din „Extrase bancare”, la liniile de depozit.' : ''))) : null,
+      h('div', { class: 'card' }, picker,
+        h('div', { class: 'tiles', style: 'margin-top:12px' },
+          tile('La vedere', f0(r.laVedere) + ' lei', r.calculat && r.laVedere !== null ? 'calculat, nu gasit in conturi' : delta('laVedere')),
+          tile('Pus deoparte', f0(r.deoparte) + ' lei', delta('deoparte') || 'depozite si valuta'),
+          tile('Avere', f0(r.avere) + ' lei', delta('avere'))),
+        h('h3', null, 'Luna ' + r.label + ', pas cu pas'),
+        r.adus === null ? h('p', { class: 'muted' }, 'In aceasta luna foaia nu aducea soldurile din luna dinainte, deci nu se poate calcula cat ar fi trebuit sa ramana.') : null,
+        h('div', { class: 'scroll' }, h('table', { class: 'steps' }, h('tbody', null, steps))),
+        found.length ? h('details', null, h('summary', null, 'Soldul gasit pe conturi (' + found.length + ')'),
+          table([{ t: 'Cont' }, { t: 'Gasit', n: 1 }], found.map(function (a) { return h('tr', null, td(a.label), td(f0(a.real), 'n')); }))) : null),
+
+      chartCard('Evolutia averii', 'In lei, la sfarsitul fiecarei luni. Distanta dintre linii este ce e pus deoparte: depozite si valuta cumparata, la suma platita.' +
+        (anyCalc ? ' Lunile fara sold gasit folosesc soldul calculat.' : '') + (low ? ' „Pus deoparte” scade sub zero unde lipseste deschiderea unui depozit intors.' : ''),
+        C.legend(series.map(function (x) { return { name: x.name, color: x.color, value: f0(x.values.filter(function (v) { return v !== null; }).pop()) + ' lei' }; })),
+        C.lines({ title: 'Evolutia averii in lei', labels: all.map(function (x) { return x.key.slice(0, 4); }), ticks: januaries, series: series, unit: 'lei', tipTitle: function (k) { return all[k].label; }, onClick: go })),
+
+      h('div', { class: 'card' }, h('h2', null, 'Toate lunile'),
+        h('div', { class: 'tabs', style: 'margin:0 0 12px', role: 'group', 'aria-label': 'Anul' }, years.concat(['all']).map(function (y) {
+          return h('button', { type: 'button', 'aria-pressed': state.avereYear === y ? 'true' : 'false', 'aria-selected': state.avereYear === y ? 'true' : 'false',
+            onclick: function () { state.avereYear = y; render(); } }, y === 'all' ? 'Toti anii' : y);
+        })),
+        h('p', { class: 'muted' }, 'Sume in lei. „Deoparte” = depus minus intors, plus valuta. „Alte Datorii” include rambursarile de credit. * = sold calculat, nu gasit.'),
+        table([{ t: 'Luna' }, { t: 'Adus', n: 1 }, { t: 'Intrat', n: 1 }, { t: 'Cheltuit', n: 1 }, { t: 'Deoparte', n: 1 }, { t: 'Alte Datorii', n: 1 }, { t: 'Ar trebui', n: 1 },
+          { t: 'La vedere', n: 1 }, { t: 'Diferenta', n: 1 }, { t: 'Avere', n: 1 }], shown.map(function (x) {
+          return h('tr', { class: 'click', onclick: function () { go(all.indexOf(x)); window.scrollTo(0, 0); } }, td(x.label), td(f0(x.adus), 'n'), td(f0(x.intrat), 'n'), td(f0(x.cheltuit), 'n'),
+            td(f0(aside(x)), 'n'), td(f0(gone(x)), 'n'), td(f0(x.arRamane), 'n'), td(f0(x.laVedere) + (x.calculat && x.laVedere !== null ? ' *' : ''), 'n'), td(missing(x.lipsa), 'n'), td(f0(x.avere), 'n'));
+        }), h('tr', null, td(state.avereYear === 'all' ? 'Total' : 'Total ' + state.avereYear), td(''), total(function (x) { return x.intrat; }), total(function (x) { return x.cheltuit; }),
+          total(aside), total(gone), td(''), td(''), td(''), td(''))))
+    ];
+  };
+
   VIEWS.grafice = function (d) {
     var C = B.charts;
     var lastUsed = -1;
@@ -1014,7 +1100,7 @@
 
       h('h2', { class: 'section' }, 'Toata perioada (nu depinde de filtrul de sus)'),
 
-      chartCard('Evolutia averii', 'In EUR, luna de luna, asa cum este calculata in fisier.',
+      chartCard('Evolutia averii', 'In EUR, luna de luna, asa cum este calculata in fisier. In foaie, un depozit in lei ajuns la termen poate ramane numarat si la depozite, si in conturi; averea fara dublari este in tabul „Avere”.',
         wealthSeries.length
           ? [C.legend(wealthSeries.map(function (x) {
             var last = x.values.filter(function (v) { return v !== null; }).pop();

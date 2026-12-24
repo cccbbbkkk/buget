@@ -130,7 +130,7 @@
     months.forEach(function (m) {
       m.byCategory = categories.map(function () { return { estimat: 0, cheltuit: 0, lines: 0 }; });
       m.lineCount = 0; m.tips = 0; m.accounts = []; m.incomes = [];
-      m.recon = { arTrebui: null, arRamane: null, sunt: null, nuSunt: null, curs: null, cashEur: null, savedEur: null, netWorthEur: null };
+      m.recon = { arTrebui: null, arRamane: null, sunt: null, nuSunt: null, carry: null, curs: null, cashEur: null, savedEur: null, netWorthEur: null };
     });
     var lines = [];
     order.forEach(function (g) {
@@ -163,7 +163,7 @@
         label: label, merchant: g.merchant || (g.cell ? '' : null), codes: [], split: null,
         valoare: total, yn: 1, cheltuit: total, missingSpent: false,
         formula: terms.length > 1 ? terms.map(function (t, i) { return (i && t.value >= 0 ? '+' : '') + t.value; }).join('') : '',
-        terms: terms, tip: round2(tip), comment: comment, manual: !g.cell, tx: g.items.map(function (x) { return x.t; })
+        terms: terms, tip: round2(tip), comment: comment, manual: !g.cell, place: g.items[0].place && accounts[g.items[0].place].type === 'deposit' ? 'deposit' : null, tx: g.items.map(function (x) { return x.t; })
       };
       if (!line.merchant) line.merchant = '';
       lines.push(line);
@@ -214,6 +214,14 @@
       m.incomes.push({ account: a.label, row: 0, ref: a.ref, amount: inc.amount, received: true, source: inc.source,
         day: x.day, category: cat ? cat.name : '', merchant: (t.merchant || '').trim(), note: /din foaie/.test(note) ? '' : note });
     });
+    // Veniturile pe care foaia le avea „la inceput”, si cele sterse intre timp (de ex. capitalul unui depozit, inlocuit de transferul
+    // din extras): scazute din „ar trebui” al foii, dau ce s-a adus cu adevarat din luna dinainte.
+    var sheetIncome = {};
+    (raw.transactions || []).concat((raw.deletedIncomes || []).filter(function (t) { return t.deleted_at; })).forEach(function (t) {
+      if (t.kind !== 'income' || !t.import_ref) return;
+      var k = t.import_ref.split(' ')[0];
+      sheetIncome[k] = (sheetIncome[k] || 0) + Number(t.amount);
+    });
     var maxAccounts = 0;
     months.forEach(function (m) {
       m.accounts.forEach(function (a, i) { a.row = totalRow + 1 + i; });
@@ -221,6 +229,10 @@
       if (m.accounts.length > maxAccounts) maxAccounts = m.accounts.length;
       m.incomeReceived = round2(m.incomes.reduce(function (s, i) { return s + i.amount; }, 0));
       m.incomeExpected = m.incomeReceived;
+      if (m.recon.arTrebui !== null) {
+        m.recon.carry = round2(m.recon.arTrebui - (sheetIncome[m.key] || 0));
+        m.recon.arTrebui = round2(m.recon.carry + m.incomeReceived);
+      }
       if (m.recon.sunt !== null && m.recon.arTrebui !== null) m.recon.nuSunt = round2(m.recon.arTrebui - m.cheltuit - m.recon.sunt);
     });
 
@@ -292,9 +304,13 @@
       pages(function (c) {
         return db.from('balance_snapshots').select('id, month, kind, label, amount, expected, sort_order, import_ref', count(c))
           .eq('wallet_id', walletId).order('month').order('id');
-      }, 'constatari lunare', null, pageSize)
+      }, 'constatari lunare', null, pageSize),
+      pages(function (c) {
+        return db.from('transactions').select('id, kind, amount, import_ref, deleted_at', count(c))
+          .eq('wallet_id', walletId).eq('kind', 'income').eq('source', 'import').not('deleted_at', 'is', null).order('id');
+      }, 'venituri sterse', null, pageSize)
     ]);
-    return { accounts: one(all[0], 'conturi'), categories: one(all[1], 'categorii'), transactions: all[2], snapshots: all[3] };
+    return { accounts: one(all[0], 'conturi'), categories: one(all[1], 'categorii'), transactions: all[2], snapshots: all[3], deletedIncomes: all[4] };
   }
 
   B.bridge = { build: build, load: load };

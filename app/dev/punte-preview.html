@@ -55,6 +55,7 @@
   <script src="../js/charts.js"></script>
   <script src="../js/import.js"></script>
   <script src="../js/bridge.js"></script>
+  <script src="../js/avere.js"></script>
   <script>
     (function () {
       var B = window.Buget, d = B.chelt.analyze(B.demo.build()), p = B.importer.plan(d);
@@ -85,7 +86,7 @@
       function query(table) {
         var q = { then: function (ok) { return Promise.resolve({ data: data[table] || [], error: null }).then(ok); },
           range: function (a, b) { return Promise.resolve({ data: (data[table] || []).slice(a, b + 1), error: null }); } };
-        ['select', 'eq', 'is', 'order', 'limit', 'insert', 'update'].forEach(function (m) { q[m] = function () { return q; }; });
+        ['select', 'eq', 'is', 'not', 'order', 'limit', 'insert', 'update'].forEach(function (m) { q[m] = function () { return q; }; });
         return q;
       }
       window.supabase = { createClient: function () {

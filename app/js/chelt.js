@@ -190,7 +190,7 @@
 
     months.forEach(function (m) {
       m.accounts = []; m.incomes = [];
-      m.recon = { arTrebui: null, arRamane: null, sunt: null, nuSunt: null, curs: null, cashEur: null, savedEur: null, netWorthEur: null };
+      m.recon = { arTrebui: null, arRamane: null, sunt: null, nuSunt: null, carry: null, curs: null, cashEur: null, savedEur: null, netWorthEur: null };
       var sumRow = m.sumRow || commonSumRow;
       if (!sumRow) return;
       // Regula foii (hotarata de utilizator): doar o celula adunata din alta luna inseamna „ce a ramas din luna dinainte”.
@@ -248,6 +248,8 @@
       m.incomeReceived = round2(m.incomes.reduce(function (s, i) { return s + (i.received ? i.amount : 0); }, 0));
       m.incomeExpected = round2(m.incomes.reduce(function (s, i) { return s + i.amount; }, 0));
       m.recon.arTrebui = num(cell(sumRow, m.cols.valoare));
+      // ce a ramas din luna dinainte = „la inceput” fara veniturile lunii
+      if (m.recon.arTrebui !== null) m.recon.carry = round2(m.recon.arTrebui - m.incomeReceived);
       if (m.cols.yn) m.recon.arRamane = num(cell(sumRow, m.cols.yn));
       if (m.cols.cheltuit) {
         for (row = sumRow; row <= sumRow + 4; row++) {

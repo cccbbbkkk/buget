@@ -18,6 +18,7 @@ browser** si arata ce a inteles din el. Fisierul nu este trimis nicaieri.
 |---|---|
 | Rezumat | perioada, total si medie, venituri, transferuri, bacsis; grafic pe luni; total pe categorii |
 | Grafice | filtru pe perioada / an / luna; inel pe categorii, categorii pe ani sau luni, venituri fata de cheltuieli, top comercianti, bacsis pe platforma; pe toata perioada: evolutia averii in EUR, an peste an, harta termica a lunilor. Fiecare grafic are si tabelul cu valorile |
+| Avere | luna aleasa pas cu pas (adus din luna dinainte, intrat, cheltuit, pus in depozite, ce ar trebui sa ramana, ce s-a gasit); „La vedere”, „Pus deoparte” si „Avere” in timp; toate lunile, pe ani (`js/avere.js`) |
 | Pe luni | estimat, cheltuit, venituri, „ar ramane”, sold real si verificarea totalului pentru fiecare luna |
 | Detaliu luna | liniile lunii pe categorii, cu termenii formulei (bacsisul marcat), conturile si veniturile detectate ; vederea „Ca in Excel” arata luna cu randurile si coloanele din foaie |
 | Comercianti | total, numar de luni, medie si bacsis pe comerciant; pragul de bacsis se poate schimba |
