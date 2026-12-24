@@ -7,8 +7,9 @@
 //   - miscarile importate din aceeasi celula a foii (import_ref) refac randul din foaie, cu termenii lui;
 //   - miscarile introduse de mana se strang pe luna + categorie + comerciant, ca in foaie: un rand pe comerciant,
 //     cu zilele in eticheta si cate un termen pentru fiecare plata;
-//   - transferurile importate din categoria Datorii refac acea categorie; transferurile intre conturile proprii
-//     nu sunt cheltuieli si nu apar.
+//   - transferurile cu „Imprumuturi si depozite (import)” sau cu un cont de felul „Depozit” sunt categoria Datorii, ca in foaie,
+//     fie ca vin din foaie, din extras sau sunt scrise de mana; cu minus cand banii se intorc. Celelalte transferuri intre
+//     conturile proprii nu sunt cheltuieli si nu apar.
 // Doar miscarile din conturi in RON intra in situatii (ca in foaie, unde totul este in lei).
 (function (B) {
   'use strict';
@@ -32,7 +33,9 @@
     // 1. Miscarile care intra in situatii, pe feluri.
     var spend = [], incomes = [], skippedCurrency = 0, imported = 0, keys = {};
     (raw.transactions || []).forEach(function (t) {
-      var acc = accounts[t.account_id];
+      // Datorii: exact un capat al transferului e „in afara”; suma e cea din contul celalalt, care trebuie sa fie in lei
+      var back = t.kind === 'transfer' && !!outside[t.account_id], debt = t.kind === 'transfer' && back !== !!outside[t.to_account_id];
+      var acc = accounts[debt && back ? t.to_account_id : t.account_id];
       if (acc && acc.currency && acc.currency !== 'RON') { skippedCurrency++; return; }
       var month = String(t.date).slice(0, 7), ref = t.import_ref || '', cell = ref ? (ref.split(' ')[1] || '') : '';
       var x = { t: t, month: month, cell: cell, amount: Number(t.amount), tip: Number(t.tip || 0), day: parseInt(String(t.date).slice(8, 10), 10),
@@ -40,9 +43,9 @@
       if (ref) imported++;
       if (t.kind === 'income') { incomes.push(x); keys[month] = 1; return; }
       if (t.kind === 'transfer') {
-        // doar imprumuturile / depozitele venite din foaie; suma negativa = bani intorsi
-        if (!cell || !(outside[t.account_id] || outside[t.to_account_id])) return;
-        x.amount = outside[t.account_id] ? -x.amount : x.amount; x.transfer = true;
+        if (!debt) return;
+        if (back) x.amount = -(t.to_amount === null || t.to_amount === undefined ? x.amount : Number(t.to_amount)); // bani intorsi
+        x.transfer = true; x.place = back ? t.account_id : t.to_account_id;
       }
       spend.push(x); keys[month] = 1;
     });
@@ -81,7 +84,7 @@
       var ci = x.transfer ? catIndex['#transfer'] : catIndex[x.t.category_id || ''];
       if (ci === undefined) return;
       var merchant = (x.t.merchant || '').trim().toLowerCase();
-      var own = x.cell ? 'cell:' + x.cell : merchant ? 'm:' + merchant : x.t.note ? 'n:' + x.t.note.trim().toLowerCase() : 'id:' + x.t.id;
+      var own = x.cell ? 'cell:' + x.cell : merchant ? 'm:' + merchant : x.t.note ? 'n:' + x.t.note.trim().toLowerCase() : x.place ? 'a:' + x.place : 'id:' + x.t.id;
       var gk = x.month + '|' + ci + '|' + own, mk = x.month + '|' + ci + '|' + merchant;
       var g = groups[gk] || (!x.cell && merchant ? importedBy[mk] : null);
       if (!g) {
@@ -147,7 +150,7 @@
         var note = first.note || '', cut = note.indexOf(' — ');
         label = cut >= 0 ? note.slice(0, cut) : note; comment = cut >= 0 ? note.slice(cut + 3) : '';
       } else {
-        var name = (first.merchant || '').trim() || (first.note || '').trim() || c.name.toLowerCase();
+        var name = (first.merchant || '').trim() || (first.note || '').trim() || (g.items[0].place && accounts[g.items[0].place].name.toLowerCase()) || c.name.toLowerCase();
         label = name + ' ' + g.items.map(function (x) { return x.day; }).join('.');
         if ((first.merchant || '').trim()) {
           var notes = [];
@@ -283,7 +286,7 @@
       db.from('accounts').select('id, name, type, currency, active, deleted_at').eq('wallet_id', walletId).order('sort_order').order('name'),
       db.from('categories').select('id, name, kind, sort_order, active').eq('wallet_id', walletId),
       pages(function (c) {
-        return db.from('transactions').select('id, kind, date, amount, tip, merchant, note, account_id, to_account_id, category_id, import_ref, created_at', count(c))
+        return db.from('transactions').select('id, kind, date, amount, tip, merchant, note, account_id, to_account_id, to_amount, category_id, import_ref, created_at', count(c))
           .eq('wallet_id', walletId).is('deleted_at', null).order('date').order('id');
       }, 'miscari', onProgress, pageSize),
       pages(function (c) {

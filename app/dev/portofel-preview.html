@@ -494,6 +494,10 @@
               status: i === 1 ? 'created' : i === 6 ? 'ignored' : q.has('mutata') && i === 2 ? 'linked' : 'new',
               link_prev: q.has('mutata') && i === 2 ? { account_id: 'a5', date: '2024-03-30' } : null }; // &mutata: o legatura veche care a mutat miscarea din martie
           });
+          if (q.has('invers')) { // &invers: o incasare legata cu regula veche de bani iesiti spre „Imprumuturi si depozite (import)”
+            var imp = d.accounts[d.accounts.length - 1]; imp.name = Buget.importer.LOANS;
+            Object.assign(d.bank_lines[0], { status: 'linked', link_prev: { to_account_id: imp.id } });
+          }
           document.querySelector('#extras summary').click();
           await new Promise(function (r) { setTimeout(r, 300); });
         }
@@ -543,6 +547,14 @@
           var who = [].filter.call(document.querySelectorAll('#extras button'), function (b) { return /^Arata la/.test(b.getAttribute('aria-label') || '') && b.getAttribute('aria-label').indexOf(q.get('cine')) >= 0; })[0];
           if (who) who.click();
         }
+        // &depozite: doar lista depozitelor, cu un comentariu scris si salvat pe primul
+        if (q.has("depozite")) {
+          var dz = document.getElementById("extras-depozite"), di = dz.querySelector("input");
+          di.value = "pentru vacanta de vara"; di.dispatchEvent(new Event("change"));
+          [].forEach.call(dz.parentNode.children, function (c) { if (c !== dz && c.tagName !== "SUMMARY") c.hidden = true; });
+        }
+        if (q.has('invers')) { var li = document.getElementById('extras-linii'); [].forEach.call(li.parentNode.children, function (c) { if (c !== li && c.tagName !== 'SUMMARY') c.hidden = true; });
+          if (q.get('invers')) [].filter.call(li.querySelectorAll('button'), function (b) { return b.textContent === 'Arata'; })[0].click(); }
         if (q.has('ingust')) document.documentElement.style.width = '375px';
         var sec = document.getElementById('extras');
         document.body.setAttribute('data-extras', sec.querySelector('summary').textContent + ' | ' + sec.querySelectorAll('table').length + ' tabele | ' +

@@ -23,5 +23,5 @@ if [ -f "$FILE2" ]; then
   [ -n "$EMAIL2" ] && [ -n "$PASS2" ] && URL="$URL&email2=$(enc "$EMAIL2")&password2=$(enc "$PASS2")"
 fi
 "$EDGE" --headless=new --disable-gpu --no-first-run --user-data-dir="$PROFILE" --allow-file-access-from-files \
-  --timeout=60000 --virtual-time-budget=60000 --dump-dom "$URL" 2>/dev/null |
+  --timeout=200000 --virtual-time-budget=200000 --dump-dom "$URL" 2>/dev/null |
   sed -n '/<pre/,/<\/pre>/p' | sed -e 's/<[^>]*>//g' -e 's/&gt;/>/g' -e 's/&lt;/</g' -e 's/&amp;/\&/g'

@@ -453,6 +453,12 @@
   var MOVABLE = { current: 1, savings: 1, other: 1 };
   var DEPOSIT_KIND = { deposit_open: 'transfer', deposit_capital: 'transfer', deposit_interest: 'income' }; // felul miscarii de care se poate lega
   function saysDeposit(t) { return /\bdep(o|oz[a-z]*)?\b/.test(norm((t.note || '') + ' ' + (t.merchant || ''))); }
+  function isLoans(a) { return !!a && norm(a.name) === norm(B.importer.LOANS); }
+  // O legatura facuta cu regula veche, in sens invers: contul extrasului a luat locul lui „Imprumuturi si depozite (import)”.
+  function linkedBackwards(l, accounts) {
+    var id = l.status === 'linked' && l.link_prev ? l.link_prev[Number(l.amount) > 0 ? 'to_account_id' : 'account_id'] : null;
+    return !!id && accounts.some(function (a) { return a.id === id && isLoans(a); });
+  }
   function plan(o) {
     var days = o.days || 3, acc = {}, cat = {}, out = {}, byCents = {}, pairs = [];
     o.accounts.forEach(function (a) { acc[a.id] = a; });
@@ -485,6 +491,9 @@
         if (o.taken && o.taken[l.account_id] && o.taken[l.account_id][t.id]) return;
         var own = x.side === l.account_id, a = acc[x.side];
         if (!own && (!a || a.iban || !MOVABLE[a.type])) return;
+        // „Imprumuturi si depozite (import)” e celalalt capat al transferurilor din Datorii, niciodata contul extrasului: o incasare
+        // s-ar lega altfel de banii iesiti (si o plata de banii intorsi), doar pentru ca suma e aceeasi
+        if (!own && t.kind === 'transfer' && isLoans(a)) return;
         // capatul „depozit” al unui transfer nu e contul extrasului: la o prelungire, capitalul intors ar lua locul depunerii noi
         if (!own && DEPOSIT_KIND[l.kind] && (/depozit/.test(norm(a.name)) || ((o.parties[l.party_id] || {}).account_id === a.id))) return;
         var diff = diffDays(t.date, l.date);
@@ -600,6 +609,31 @@
     return out;
   }
 
+  // Depozitele din liniile incarcate, unul pe contrapartida (fiecare depozit are IBAN-ul lui), cele mai noi intai; sumele in bani.
+  // opened / closed: [{date, cents}] (deschideri, capital intors); state: 'open' = fara scadenta in extrasele incarcate,
+  // 'closed' = ajuns la termen, 'partial' = s-a intors doar o parte, 'unknown' = deschiderea nu e in extrasele incarcate.
+  function deposits(lines, parties) {
+    var by = {}, party = {};
+    parties.forEach(function (p) { party[p.id] = p; });
+    lines.forEach(function (l) {
+      if (!DEPOSIT_KIND[l.kind] || !party[l.party_id]) return;
+      var d = by[l.party_id] || (by[l.party_id] = { party: party[l.party_id], account_id: l.account_id, opened: [], closed: [], openedCents: 0, closedCents: 0, interestCents: 0, lines: 0, todo: 0, last: '' });
+      var c = Math.round(Number(l.amount) * 100);
+      d.lines++;
+      if (l.status === 'new') d.todo++;
+      if (l.date > d.last) d.last = l.date;
+      if (l.kind === 'deposit_open') { d.opened.push({ date: l.date, cents: -c }); d.openedCents -= c; }
+      else if (l.kind === 'deposit_capital') { d.closed.push({ date: l.date, cents: c }); d.closedCents += c; }
+      else d.interestCents += c;
+    });
+    return Object.keys(by).map(function (id) {
+      var d = by[id], byDate = function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; };
+      d.opened.sort(byDate); d.closed.sort(byDate);
+      d.state = !d.opened.length ? 'unknown' : !d.closed.length ? 'open' : d.closedCents < d.openedCents ? 'partial' : 'closed';
+      return d;
+    }).sort(function (a, b) { return a.last < b.last ? 1 : a.last > b.last ? -1 : a.party.id < b.party.id ? -1 : 1; });
+  }
+
   // Alegerea facuta de mana pentru o singura linie („Altfel…”), in locul propunerii; contrapartida ramane cum era.
   // ch: { kind: 'expense'|'income'|'transfer'|'ignore', category_id, account_id (celalalt cont, la transfer), merchant, note, tags: [id] }
   // o: { accounts, categories, tags }. Intoarce ca plan(): { action, item, text, custom: true }, sau { error } daca alegerea nu se poate face.
@@ -632,7 +666,7 @@
   }
 
   B.extras = {
-    plan: plan, custom: custom, UNKNOWN_DAY: UNKNOWN_DAY,
+    plan: plan, deposits: deposits, linkedBackwards: linkedBackwards, custom: custom, UNKNOWN_DAY: UNKNOWN_DAY,
     read: read, parse: parse, detect: detect, analyze: analyze, payload: payload, partyRole: partyRole, toCents: toCents, toIsoDate: toIsoDate,
     looksLikeHolder: looksLikeHolder, looksLikeCompany: looksLikeCompany, KIND_NAMES: KIND_NAMES
   };

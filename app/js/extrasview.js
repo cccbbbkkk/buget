@@ -386,7 +386,11 @@
       var moved = function (l) { return l.status === 'linked' && l.link_prev && l.link_prev.date && l.link_prev.date.slice(0, 7) !== l.date.slice(0, 7); };
       var movedCount = data.lines.filter(function (l) { return stmtOk(l) && moved(l); }).length;
       if (my.view === 'moved' && !movedCount) my.view = 'open';
-      var inView = function (l) { return my.view === 'open' ? l.status === 'new' : my.view === 'moved' ? moved(l) : l.status !== 'new'; };
+      // legaturile facute cu regula veche in sens invers (o incasare legata de bani iesiti spre „Imprumuturi si depozite (import)”)
+      var backwards = function (l) { return X.linkedBackwards(l, accounts); };
+      var backCount = data.lines.filter(function (l) { return stmtOk(l) && backwards(l); }).length;
+      if (my.view === 'backwards' && !backCount) my.view = 'open';
+      var inView = function (l) { return my.view === 'open' ? l.status === 'new' : my.view === 'moved' ? moved(l) : my.view === 'backwards' ? backwards(l) : l.status !== 'new'; };
       var pre = data.lines.filter(function (l) { return stmtOk(l) && inView(l); }), byParty = {};
       pre.forEach(function (l) { byParty[l.party_id] = (byParty[l.party_id] || 0) + 1; });
       if (my.party && !byParty[my.party]) my.party = '';
@@ -595,7 +599,7 @@
         if (my.view === 'open') { items.push(openItem(l)); return; }
         var details = l.details ? el('div', { class: 'muted', style: 'overflow-wrap:anywhere' }, String(l.details).replace(/\n/g, ' · ')) : null;
         items.push(el('li', { style: 'border-top:1px solid var(--line);padding:8px 0' }, el('div', null, lineHead(l)), details,
-          el('div', { class: 'row' }, el('span', null, (STATUS[l.status] || l.status) + (moved(l) ? '; a mutat miscarea din ' + dateText(l.link_prev.date) + ', din alta luna' : '')),
+          el('div', { class: 'row' }, el('span', null, (STATUS[l.status] || l.status) + (moved(l) ? '; a mutat miscarea din ' + dateText(l.link_prev.date) + ', din alta luna' : '') + (backwards(l) ? '; pare legata in sens invers' : '')),
             el('button', { type: 'button', 'aria-label': 'Anuleaza rezolvarea liniei din ' + dateText(l.date), onclick: function () { undo([l]); } }, 'Anuleaza'))));
       });
       ctx.add(holder, items.length ? el('ul', { style: 'list-style:none;padding:0;margin:0' }, items)
@@ -630,7 +634,8 @@
         el('div', { class: 'filters' },
           el('label', null, 'Arata', el('select', { 'aria-label': 'Liniile aratate', onchange: function (ev) { my.view = ev.target.value; my.month = ''; refresh(); } },
             el('option', { value: 'open', selected: my.view === 'open' || null }, 'de rezolvat'), el('option', { value: 'done', selected: my.view === 'done' || null }, 'rezolvate'),
-            movedCount ? el('option', { value: 'moved', selected: my.view === 'moved' || null }, 'legate care au mutat miscarea in alta luna (' + nf0.format(movedCount) + ')') : null)),
+            movedCount ? el('option', { value: 'moved', selected: my.view === 'moved' || null }, 'legate care au mutat miscarea in alta luna (' + nf0.format(movedCount) + ')') : null,
+            backCount ? el('option', { value: 'backwards', selected: my.view === 'backwards' || null }, 'legate in sens invers (' + nf0.format(backCount) + ')') : null)),
           data.statements.length > 1 ? el('label', null, 'Extrasul', el('select', { 'aria-label': 'Extrasul liniilor', onchange: function (ev) { my.stmt = ev.target.value; my.month = ''; refresh(); } },
             [el('option', { value: '' }, 'toate')].concat(data.statements.map(function (s) {
               return el('option', { value: s.id, selected: my.stmt === s.id || null }, accountName(s.account_id) + ', ' + dateText(s.period_from) + ' – ' + dateText(s.period_to));
@@ -654,11 +659,67 @@
             var all = data.lines.filter(function (l) { return stmtOk(l) && moved(l); });
             if (window.confirm('Anulezi ' + (all.length === 1 ? 'legatura' : 'cele ' + all.length + ' legaturi') + ' care au mutat miscarea in alta luna?')) undo(all);
           } }, 'Anuleaza toate (' + nf0.format(movedCount) + ')')) : null,
+        backCount && my.view !== 'backwards' ? el('p', { class: 'note' }, (backCount === 1 ? 'O linie pare legata' : nf0.format(backCount) + ' linii par legate') + ' in sens invers: o incasare legata de bani iesiti spre „' +
+          B.importer.LOANS + '”, sau o plata legata de bani intorsi. Acum nu se mai leaga asa; anuleaza legatura si rezolva linia din nou. ',
+          el('button', { type: 'button', onclick: function () { my.view = 'backwards'; my.month = ''; my.party = ''; refresh(); } }, 'Arata')) : null,
+        my.view === 'backwards' ? el('p', { class: 'row' }, el('span', null, 'Anularea pune la loc contul si data miscarii; apoi linia apare la „de rezolvat”, cu propunerea noua.'),
+          el('button', { type: 'button', onclick: function () {
+            var all = data.lines.filter(function (l) { return stmtOk(l) && backwards(l); });
+            if (window.confirm('Anulezi ' + (all.length === 1 ? 'legatura' : 'cele ' + all.length + ' legaturi') + ' in sens invers?')) undo(all);
+          } }, 'Anuleaza toate (' + nf0.format(backCount) + ')')) : null,
         my.view === 'open' ? summary : null,
         my.view === 'open' ? el('p', { class: 'row' }, applyBtn,
           el('button', { type: 'button', onclick: function () { setAll(true); } }, 'Bifeaza tot'),
           el('button', { type: 'button', onclick: function () { setAll(false); } }, 'Debifeaza tot')) : null,
         holder
+      ];
+    }
+
+    // ---------------------------------------------------------------- depozitele: unul pe IBAN, cu comentariul lui
+    // Comentariul sta pe contrapartida (bank_parties.note), deci ramane si daca extrasul se sterge si se incarca din nou.
+    function depositsSection() {
+      var list = X.deposits(data.lines, data.parties);
+      if (!list.length) return null;
+      var STATE = { open: 'fara scadenta in extrasele incarcate', closed: 'ajuns la termen', partial: 'intors doar in parte', unknown: 'deschiderea nu e in extrasele incarcate' };
+      var currencyOf = function (id) { return (accounts.filter(function (a) { return a.id === id; })[0] || {}).currency || ''; };
+      var events = function (xs) { return xs.map(function (x) { return dateText(x.date) + ' (' + lei(x.cents) + ')'; }).join(', '); };
+      function comment(d) {
+        var p = d.party, said = el('span', { class: 'muted', role: 'status' });
+        var input = el('input', { type: 'text', maxlength: 200, value: p.note || '', placeholder: 'de ex. pentru ce a fost', 'aria-label': 'Comentariu pentru depozitul ' + (p.iban ? ibanText(p.iban) : p.name || ''),
+          onchange: async function () {
+            var v = input.value.trim() || null;
+            said.textContent = 'Salvez...';
+            var res = await ctx.db.from('bank_parties').update({ note: v }).eq('id', p.id).select('id');
+            if (res.error || !res.data || !res.data.length) {
+              said.textContent = 'Nesalvat';
+              ctx.message('Comentariul nu s-a salvat: ' + (res.error ? ctx.explain(res.error) : 'baza nu a primit modificarea.'), true);
+            } else { p.note = v; said.textContent = 'Salvat'; }
+          } });
+        return el('div', { class: 'row' }, el('label', { class: 'field', style: 'flex:1 1 260px;max-width:520px' }, 'Comentariu', input), said);
+      }
+      var total = {}; // pe moneda: cat e in depozitele fara scadenta si cata dobanda s-a incasat
+      list.forEach(function (d) {
+        var t = total[currencyOf(d.account_id)] || (total[currencyOf(d.account_id)] = { out: 0, interest: 0 });
+        if (d.opened.length) t.out += Math.max(0, d.openedCents - d.closedCents);
+        t.interest += d.interestCents;
+      });
+      return [
+        el('h3', null, '4 · Depozite (' + nf0.format(list.length) + ')'),
+        el('p', { class: 'muted' }, 'Din liniile extraselor incarcate, rezolvate sau nu; un rand pe IBAN de depozit. ' + Object.keys(total).map(function (cur) {
+          return 'Inca neintors: ' + lei(total[cur].out) + ' ' + cur + '; dobanda incasata: ' + lei(total[cur].interest) + ' ' + cur + '.';
+        }).join(' ')),
+        el('ul', { style: 'list-style:none;padding:0;margin:0' }, list.map(function (d) {
+          return el('li', { style: 'border-top:1px solid var(--line);padding:8px 0', 'data-deposit': d.party.id },
+            el('div', null, el('strong', null, lei(d.openedCents || d.closedCents) + ' ' + currencyOf(d.account_id)), ' · ' + STATE[d.state]),
+            el('div', null, [d.opened.length ? 'deschis ' + events(d.opened) : '', d.closed.length ? 'capital intors ' + events(d.closed) : '', 'dobanda ' + lei(d.interestCents)].filter(Boolean).join(' · ')),
+            el('div', { class: 'muted', style: 'overflow-wrap:anywhere' }, (d.party.iban ? ibanText(d.party.iban) : d.party.name || '-') + ' · ' + accountName(d.account_id)),
+            comment(d),
+            d.todo ? el('button', { type: 'button', onclick: function () {
+              my.view = 'open'; my.party = d.party.id; my.month = ''; my.stmt = '';
+              redrawLines();
+              linesBox.scrollIntoView({ block: 'start' });
+            } }, 'Liniile de rezolvat (' + nf0.format(d.todo) + ')') : null);
+        }))
       ];
     }
 
@@ -671,12 +732,15 @@
         el('input', { type: 'file', accept: '.xlsx', onchange: function (ev) { readFile(ev.target.files[0]); ev.target.value = ''; } }))
     ];
     if (current) body.push(fileSection());
-    // cele trei parti (extrasele, contrapartidele, liniile) au fiecare chenarul si fundalul ei, ca sa se vada unde incepe fiecare
+    // cele patru parti (extrasele, contrapartidele, liniile, depozitele) au fiecare chenarul si fundalul ei, ca sa se vada unde incepe fiecare
     var linesBox = el('div', { class: 'zone', id: 'extras-linii' });
     function redrawLines() { linesBox.textContent = ''; var s = linesSection(); linesBox.hidden = !s; ctx.add(linesBox, s); }
     if (data) {
       var parts = partiesSection();
-      body.push(el('div', { class: 'zone' }, el('h3', null, '1 · Extrase incarcate'), statementsSection()), parts ? el('div', { class: 'zone' }, parts) : null, linesBox);
+      var deps = depositsSection(), depsBox = deps ? el('div', { class: 'zone', id: 'extras-depozite' }, deps) : null;
+      body.push(el('div', { class: 'zone' }, el('h3', null, '1 · Extrase incarcate'), statementsSection(),
+        depsBox ? el('p', null, el('button', { type: 'button', onclick: function () { depsBox.scrollIntoView({ block: 'start' }); } }, 'Vezi depozitele')) : null),
+      parts ? el('div', { class: 'zone' }, parts) : null, linesBox, depsBox);
       redrawLines();
     }
     else if (my.open) { status.textContent = 'Citesc extrasele...'; setTimeout(function () { reload(); }, 0); }

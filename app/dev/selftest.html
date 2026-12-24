@@ -427,6 +427,17 @@
         check(name + ': punte, transferurile mutate in contul depozitelor raman in Datorii', swapped > 0 && b2.months.length === b.months.length &&
           b2.months.every(function (m, i) { return near(m.cheltuit, b.months[i].cheltuit) && near(m.cheltuitFaraTransferuri, b.months[i].cheltuitFaraTransferuri); }), swapped + ' mutate');
 
+        // transferurile noi (extras / de mana) cu depozitele si imprumuturile: tot in Datorii, cu minus cand se intorc
+        var own1 = accounts.filter(function (a) { return a.id !== lid; })[0].id, lastM = b.months[b.months.length - 1];
+        var tr = function (id, day, from, to, amount, more) { return Object.assign({ id: id, kind: 'transfer', date: lastM.key + '-' + day, amount: amount, tip: 0, merchant: null, note: null, account_id: from, to_account_id: to, to_amount: null, category_id: null, import_ref: null }, more || {}); };
+        var b3 = B.bridge.build(Object.assign({}, raw, { accounts: accounts.concat([{ id: 'depozite', name: 'Depozite', type: 'deposit', currency: 'RON' }, { id: 'depeur', name: 'Depozit EUR', type: 'deposit', currency: 'EUR' }, { id: 'alt', name: 'Alt cont', type: 'current', currency: 'RON' }]),
+          transactions: rows.transactions.concat([tr('n1', '03', own1, 'depozite', 1000), tr('n2', '20', 'depozite', own1, 400), tr('n3', '05', own1, lid, 70, { note: 'imprumut nou' }),
+            tr('n4', '06', own1, 'alt', 9999), tr('n5', '07', lid, 'depozite', 8888), tr('n6', '08', 'depeur', own1, 20, { to_amount: 100 })]) }));
+        var m3 = b3.months[b3.months.length - 1], debts = b3.lines.filter(function (l) { return l.month === m3.index && l.manual && b3.categories[l.category].transfer; });
+        check(name + ': punte, transferurile noi apar in Datorii (1000 - 400 + 70 - 100); cele intre conturile proprii, nu', m3.key === lastM.key && near(m3.cheltuit, lastM.cheltuit + 570) &&
+          near(m3.cheltuitFaraTransferuri, lastM.cheltuitFaraTransferuri) && debts.length === 3 && debts.some(function (l) { return l.label === 'depozite 3.20' && near(l.cheltuit, 600); }) &&
+          debts.some(function (l) { return /^imprumut nou 5$/.test(l.label); }), debts.map(function (l) { return l.label; }).join(' | '));
+
         // miscari introduse de mana: trei plati la un comerciant din foaie, intr-o luna noua, plus un venit si o plata in EUR
         var top = b.merchants[0], cat = categories.filter(function (c) { return c.name === b.categories[top.category].name; })[0];
         var nextKey = (function (k) { var y = +k.slice(0, 4), mo = +k.slice(5) + 2; if (mo > 12) { mo -= 12; y++; } return y + '-' + ('0' + mo).slice(-2); })(b.meta.lastMonth);
@@ -848,6 +859,24 @@
           return X.plan({ lines: [cap], parties: prt, accounts: list, categories: catD, txs: [], taken: {} })[cap.id]; });
         check('extras (depozit): fara cont de depozite, sau cu doua, se cere alegerea', noDep.every(function (r) { return r.action === null && /felul „Depozit”/.test(r.text); }), noDep[0].text);
 
+        // liniile obisnuite: capatul „Imprumuturi si depozite (import)” al unui transfer nu e niciodata contul extrasului
+        var inOrd = pick('payment_order', 5000)[0], outOrd = pick('payment_order', -250)[0];
+        var ord = function (l, from, to) { return X.plan({ lines: [l], parties: prt, accounts: accD, categories: catD, taken: {},
+          txs: [old('o20', 'transfer', Math.abs(l.amount), 'imprumut', { account_id: from, to_account_id: to })] })[l.id]; };
+        check('extras (datorii): incasarea se leaga doar de bani intorsi, plata doar de bani dati', ord(inOrd, 'nea', 'loans').action !== 'link' && ord(outOrd, 'loans', 'nea').action !== 'link' &&
+          ord(inOrd, 'loans', 'nea').action === 'link' && ord(outOrd, 'nea', 'loans').action === 'link', ord(inOrd, 'nea', 'loans').text + ' / ' + ord(outOrd, 'nea', 'loans').text);
+        var lk = function (amount, prev) { return X.linkedBackwards({ status: 'linked', amount: amount, link_prev: prev }, accD); };
+        check('extras (datorii): legaturile vechi in sens invers se recunosc; mutarea depozitelor (0013) nu e una', lk(10, { to_account_id: 'loans' }) && lk(-10, { account_id: 'loans' }) &&
+          !lk(-10, { account_id: 'nea', to_account_id: 'loans' }) && !lk(10, { to_account_id: 'nea', account_id: 'loans' }) && !lk(10, null));
+
+        // lista depozitelor: unul pe IBAN, cu dobanda, starea si liniile de rezolvat
+        var dl = function (party, kind, date, amount, status) { return { party_id: party, account_id: 'acc', kind: kind, date: date, amount: amount, status: status || 'new' }; };
+        var dps = X.deposits([dl('p1', 'deposit_open', '2022-01-10', -1000, 'linked'), dl('p1', 'deposit_interest', '2022-04-10', 10.1), dl('p1', 'deposit_interest', '2022-07-10', 10.2), dl('p1', 'deposit_capital', '2022-07-10', 1000),
+          dl('p2', 'deposit_open', '2023-02-01', -2000), dl('p3', 'deposit_capital', '2021-03-01', 500), dl('p4', 'deposit_open', '2020-01-01', -900), dl('p4', 'deposit_capital', '2020-02-01', 400), dl('p5', 'card', '2023-03-01', -50)],
+        ['p1', 'p2', 'p3', 'p4', 'p5'].map(function (id) { return { id: id, note: null }; }));
+        check('extras (depozite): unul pe IBAN, cele mai noi intai, cu starea fiecaruia', dps.map(function (d) { return d.party.id + ':' + d.state; }).join() === 'p2:open,p1:closed,p3:unknown,p4:partial', dps.map(function (d) { return d.party.id + ':' + d.state; }).join());
+        check('extras (depozite): dobanda se aduna exact, liniile de rezolvat se numara', dps[1].interestCents === 2030 && dps[1].openedCents === 100000 && dps[1].closedCents === 100000 && dps[1].lines === 4 && dps[1].todo === 3);
+
         // „Altfel…” pe o singura linie (B.extras.custom): alegerea de mana, verificata, in locul propunerii
         var cats2 = [{ id: 'c-casa', name: 'Casa', kind: 'expense' }, { id: 'c-sal', name: 'Salariu', kind: 'income' }];
         var tags2 = [{ id: 'g1', name: 'gospodaria bunicilor', active: true }], co = { accounts: accs, categories: cats2, tags: tags2 };
@@ -895,6 +924,7 @@
         realSt.forEach(function (x) {
           var pl = B.extras.payload(x.st, B.extras.analyze(x.st), x.name);
           var lines = pl.lines.map(function (l, i) { return { id: 'l' + i, account_id: 'extras', party_id: null, amount: l.amount, date: l.date, kind: l.kind }; });
+          accounts.forEach(function (a) { if (a.id === 'loans') a.name = B.importer.LOANS; }); // ca in portofel
           var res = B.extras.plan({ lines: lines, parties: {}, accounts: accounts, categories: [], txs: txs, taken: {}, days: B.extrasView.DAYS });
           var with5 = B.extras.plan({ lines: lines, parties: {}, accounts: accounts, categories: [], txs: txs, taken: {}, days: 5 }), n5 = 0;
           lines.forEach(function (l) { if (with5[l.id].action === 'link') n5++; });
@@ -934,6 +964,10 @@
           check('extras real ' + name + ': nicio linie de fel necunoscut', !kinds.other, (kinds.other || 0) + ' linii');
           var an = B.extras.analyze(st), roles = {};
           an.parties.forEach(function (p) { roles[p.label] = (roles[p.label] || 0) + 1; });
+          // depozitele: cate au si deschiderea, si scadenta pe acelasi IBAN (altfel lista „Depozite” le-ar arata despartite)
+          var dpl = B.extras.deposits(B.extras.payload(st, an, name).lines.map(function (l) { return { party_id: l.party_key, date: l.date, amount: l.amount, kind: l.kind, status: "new" }; }), an.parties.map(function (p) { return { id: p.key }; })), dst = {};
+          dpl.forEach(function (d) { dst[d.state] = (dst[d.state] || 0) + 1; });
+          log.push("extras real " + name + ": " + dpl.length + " depozite " + JSON.stringify(dst));
           log.push('extras real ' + name + ': ' + an.parties.length + ' contrapartide ' + JSON.stringify(roles) + '; propuneri ' + JSON.stringify(an.counts));
           // aceeasi verificare pe care o face baza la incarcare (import_statement): liniile trimise dau rulajele din antet
           var pl = B.extras.payload(st, an, name), pd = 0, pc = 0;
