@@ -56,7 +56,7 @@
 
   function build(raw, options) {
     options = options || {};
-    var accounts = {}, outside = {}, catById = {};
+    var accounts = {}, outside = {}, catById = {}, isLei = function (a) { return (a.currency || 'RON') === 'RON'; };
     (raw.accounts || []).forEach(function (a) {
       accounts[a.id] = a;
       // capatul „din afara” al transferurilor din Datorii: contul importului sau, dupa legarea de extras, contul de depozite
@@ -65,10 +65,18 @@
     (raw.categories || []).forEach(function (c) { catById[c.id] = c; });
 
     // 1. Miscarile care intra in situatii, pe feluri.
-    var spend = [], incomes = [], skippedCurrency = 0, imported = 0, keys = {};
+    var spend = [], incomes = [], skippedCurrency = 0, imported = 0, keys = {}, fxBought = {};
     (raw.transactions || []).forEach(function (t) {
       // Datorii: exact un capat al transferului e „in afara”; suma e cea din contul celalalt, care trebuie sa fie in lei
       var back = t.kind === 'transfer' && !!outside[t.account_id], debt = t.kind === 'transfer' && back !== !!outside[t.to_account_id];
+      // Lei schimbati in valuta intre doua conturi proprii (sau inapoi): nu e in Datorii, dar banii ies din „La vedere” (avere.js)
+      var src = accounts[t.account_id], dst = accounts[t.to_account_id];
+      if (t.kind === 'transfer' && !debt && src && dst && !outside[src.id] && (src.currency || 'RON') !== (dst.currency || 'RON') && (isLei(src) || isLei(dst))) {
+        var mk = String(t.date).slice(0, 7);
+        fxBought[mk] = round2((fxBought[mk] || 0) + (isLei(src) ? Number(t.amount) : -Number(t.to_amount || 0)));
+        keys[mk] = 1; if (t.import_ref) imported++;
+        return;
+      }
       var acc = accounts[debt && back ? t.to_account_id : t.account_id];
       if (acc && acc.currency && acc.currency !== 'RON') { skippedCurrency++; return; }
       var month = String(t.date).slice(0, 7), ref = t.import_ref || '', cell = ref ? (ref.split(' ')[1] || '') : '';
@@ -197,7 +205,7 @@
         label: label, merchant: g.merchant || (g.cell ? '' : null), codes: [], split: null,
         valoare: total, yn: 1, cheltuit: total, missingSpent: false,
         formula: terms.length > 1 ? terms.map(function (t, i) { return (i && t.value >= 0 ? '+' : '') + t.value; }).join('') : '',
-        terms: terms, tip: round2(tip), comment: comment, manual: !g.cell, place: g.items[0].place && accounts[g.items[0].place].type === 'deposit' ? 'deposit' : null, tx: g.items.map(function (x) { return x.t; })
+        terms: terms, tip: round2(tip), comment: comment, manual: !g.cell, place: g.items[0].place && accounts[g.items[0].place].type === 'deposit' ? (isLei(accounts[g.items[0].place]) ? 'deposit' : 'fx') : null, tx: g.items.map(function (x) { return x.t; })
       };
       if (!line.merchant) line.merchant = '';
       lines.push(line);
@@ -260,17 +268,27 @@
     });
     // 7b. Lunile care nu vin din foaie: soldul gasit pe fiecare cont in lei, scris de om sau, daca nu, luat din extras.
     //     Luna primeste un total gasit doar cand toate conturile au sold; altfel ar parea ca lipsesc bani.
-    var bank = bankBalances(raw.statements, raw.bankLines), manual = {};
+    //     Conturile in EUR (si depozitele in EUR) stau separat, in `foundEur`: cand au toate sold, `fx` le da valoarea in lei,
+    //     la cursul scris pentru luna sau, daca nu e scris, la ultimul curs cunoscut (`rate.from` = luna lui).
+    var bank = bankBalances(raw.statements, raw.bankLines), manual = {}, manualRate = {}, lastRate = null;
+    (raw.snapshots || []).forEach(function (s) { if (s.kind === 'eur_rate' && !s.import_ref) manualRate[String(s.month).slice(0, 7)] = { id: s.id, amount: Number(s.amount) }; });
     (raw.snapshots || []).forEach(function (s) { if (s.kind === 'account' && s.account_id && !s.import_ref) manual[s.account_id + '|' + String(s.month).slice(0, 7)] = { id: s.id, amount: Number(s.amount) }; });
     months.forEach(function (m) {
+      m.fxBought = fxBought[m.key] || 0;
+      if (m.recon.curs) lastRate = { value: m.recon.curs, from: m.key };
       if (m.sheet) return;
-      m.found = [];
+      m.found = []; m.foundEur = []; m.otherCurrency = []; m.rate = { manual: manualRate[m.key] || null, value: lastRate && lastRate.value, from: lastRate && lastRate.from };
       (raw.accounts || []).forEach(function (a) {
         var k = a.id + '|' + m.key, own = manual[k] || null, st = bank[k] || null;
-        if (a.currency !== 'RON' || a.deleted_at || outside[a.id] || a.type === 'credit_card' || a.name.trim().toLowerCase() === UNASSIGNED) return;
+        if (a.deleted_at || (isLei(a) && outside[a.id]) || a.type === 'credit_card' || a.name.trim().toLowerCase() === UNASSIGNED) return;
         if (a.active === false && !own && !st) return;
-        m.found.push({ account_id: a.id, name: a.name, manual: own, bank: st, value: own ? own.amount : st ? st.amount : null });
+        if (!isLei(a) && a.currency !== 'EUR') { m.otherCurrency.push(a.name + ' (' + a.currency + ')'); return; }
+        (isLei(a) ? m.found : m.foundEur).push({ account_id: a.id, name: a.name, manual: own, bank: st, value: own ? own.amount : st ? st.amount : null });
       });
+      if (m.foundEur.length && m.rate.value && m.foundEur.every(function (f) { return f.value !== null; })) {
+        var eur = round2(m.foundEur.reduce(function (t, f) { return t + f.value; }, 0));
+        m.fx = { eur: eur, rate: m.rate.value, from: m.rate.from, value: round2(eur * m.rate.value) };
+      }
       if (!m.found.length || m.found.some(function (f) { return f.value === null; })) return;
       m.recon.sunt = round2(m.found.reduce(function (t, f) { return t + f.value; }, 0));
       m.found.forEach(function (f) {

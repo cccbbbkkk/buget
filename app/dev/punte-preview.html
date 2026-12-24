@@ -81,6 +81,8 @@
           account_id: accounts[0].id, to_account_id: null, category_id: hrana, import_ref: null, created_at: '2026-06-01' });
       });
       rows.transactions.push({ id: 'mi', kind: 'income', date: '2026-06-10', amount: 7300, tip: 0, merchant: null, note: null, account_id: accounts[0].id, to_account_id: null, category_id: null, import_ref: null });
+      accounts.push({ id: 'eur', name: 'Cont EUR', type: 'current', currency: 'EUR' });
+      rows.transactions.push({ id: 'fx', kind: 'transfer', date: '2026-06-15', amount: 500, tip: 0, merchant: null, note: null, account_id: accounts[0].id, to_account_id: 'eur', to_amount: 100, category_id: null, import_ref: null });
       var data = { accounts: accounts, categories: categories, transactions: rows.transactions, balance_snapshots: rows.snapshots,
         bank_statements: [{ id: 's1', account_id: accounts[0].id, period_from: '2026-06-01', period_to: '2026-06-30', opening: 4200 }],
         bank_lines: [{ id: 'l1', account_id: accounts[0].id, booking_date: '2026-06-10', date: '2026-06-10', amount: 7300 }, { id: 'l2', account_id: accounts[0].id, booking_date: '2026-06-12', date: '2026-06-11', amount: -349.8 }],

@@ -559,6 +559,16 @@
         var f0m = found([]), f1m = found([Sa('n', 0)]), f2m = found([Sa('n', 25), Sa('c', 50)]);
         check('solduri gasite: luna ramane calculata pana au sold toate conturile; cel scris de mana il inlocuieste pe cel din extras', f0m.calculat && f0m.m.found.length === 2 &&
           !f1m.calculat && f1m.gasit === 40 && f2m.gasit === 75 && f2m.lipsa === f1m.lipsa - 35, JSON.stringify([f0m.gasit, f1m.gasit, f2m.gasit]));
+        // valuta: 100 EUR cumparati cu 500 lei in iunie; soldul in EUR la cursul lunii, altfel la ultimul cunoscut; depozitul in EUR tot aici
+        var buy = T('fx1', 'transfer', '2024-06-04', 500, { to_account_id: 'e', to_amount: 100 }), sell = T('fx2', 'transfer', '2024-07-04', 40, { account_id: 'e', to_account_id: 'c', to_amount: 210 });
+        var Sr = function (month, v, ref) { return { id: 'r' + month, month: month + '-01', kind: 'eur_rate', label: null, account_id: null, amount: v, expected: null, import_ref: ref || null }; };
+        var fxRun = function (acc, extra, man) { return B.avere.compute(B.bridge.build({ accounts: acc, categories: C, transactions: tx.concat([whole], june, extra), snapshots: snaps.concat(man) })).months; };
+        var x0 = fxRun(A2, [buy, sell], [Sr('2024-05', 4.9, '2024-05')]), x1 = fxRun(A2, [buy, sell], [Sr('2024-05', 4.9, '2024-05'), Sa('e', 120)]), x2 = fxRun(A2, [buy, sell], [Sr('2024-05', 4.9, '2024-05'), Sa('e', 120), Sr('2024-06', 5)]);
+        var fxs = [x0[4].valuta, x0[4].arRamane, x0[4].inValuta, x0[5].valuta, x1[4].inValuta, x1[4].fx.from, x2[4].inValuta, x2[4].fxDiff, x2[5].inValuta];
+        check('avere: valuta cumparata iese din „La vedere”; soldul in EUR intra la cursul lunii, iar luna urmatoare porneste de la el', fxs.join() === '500,2010,500,-210,588,2024-05,600,100,390' && Math.abs(x2[4].avere - x2[4].laVedere - x2[4].deoparte) < 0.005, fxs.join());
+        var A3 = A2.concat([{ id: 'de', name: 'Depozit EUR', type: 'deposit', currency: 'EUR' }, { id: 'u', name: 'Cont USD', type: 'current', currency: 'USD' }]), toDep = T('fx3', 'transfer', '2024-06-05', 250, { to_account_id: 'de', to_amount: 50 });
+        var y1 = fxRun(A3, [buy, toDep], [Sa('e', 100), Sr('2024-06', 5)])[4], y2 = fxRun(A3, [buy, toDep], [Sa('e', 100), Sa('de', 50), Sr('2024-06', 5)])[4];
+        check('avere: depozitul in EUR e valuta, nu depozit in lei; fara soldul lui ramane suma platita; alte monede sunt semnalate', y1.fx === null && y1.depus - y1.valuta === -750 && y1.inValuta === 750 && y2.inValuta === 750 && y2.fxDiff === 0 && y2.m.otherCurrency.join() === 'Cont USD (USD)', JSON.stringify([y1.depus, y1.valuta, y1.inValuta, y2.inValuta, y2.m.otherCurrency]));
         var kinds = [['depozit 5', 'depozit'], ['dep ron', 'depozit'], ['eur 8.9', 'valuta'], ['ramb pc', 'credit'], ['ramb ion', 'alte'], ['card', 'alte'], ['imprumut eur', 'alte'], ['departe', 'alte']];
         check('avere: felul randurilor din Datorii', kinds.every(function (k) { return B.avere.kindOf({ label: k[0] }) === k[1]; }), kinds.map(function (k) { return B.avere.kindOf({ label: k[0] }); }).join());
       }

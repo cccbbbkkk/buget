@@ -838,34 +838,43 @@
   }
 
   // Soldurile gasite ale unei luni care nu vine din foaie: din extras unde se poate, restul scrise sau corectate aici.
-  // values: { account_id: text }; un camp gol sterge soldul scris de mana (ramane cel din extras, daca exista).
+  // values: { account_id: text, '#curs': text }; un camp gol sterge soldul scris de mana (ramane cel din extras, daca exista).
   async function saveFound(m, values) {
     if (state.busy) return;
     var todo = [], bad = null;
-    m.found.forEach(function (f) {
-      var t = String(values[f.account_id] || '').trim(), v = t === '' ? null : parseAmount(t);
-      if (t !== '' && v === null) { bad = bad || f.name; return; }
+    foundRows(m).forEach(function (f) {
+      var t = String(values[f.account_id] || '').trim(), v = t === '' ? null : f.isRate ? parseRate(t) : parseAmount(t);
+      if (t !== '' && v === null) { bad = bad || (f.isRate ? 'Cursul EUR nu este un numar potrivit (exemplu: 4,9755).' : 'Soldul pentru „' + f.name + '” nu este un numar (exemplu: 1250,40).'); return; }
       if (v === (f.manual ? f.manual.amount : null)) return;
       todo.push({ f: f, v: v });
     });
-    if (bad) { state.foundMsg = 'Soldul pentru „' + bad + '” nu este un numar (exemplu: 1250,40).'; return false; }
+    if (bad) { state.foundMsg = bad; return false; }
     if (!todo.length) { state.foundMsg = 'Nimic de salvat.'; return false; }
     state.busy = true;
     var raw = state.wallet.raw, failed = null, done = 0;
     for (var i = 0; i < todo.length && !failed; i++) {
-      var f = todo[i].f, v = todo[i].v, res;
+      var f = todo[i].f, v = todo[i].v, res, what = f.isRate ? { kind: 'eur_rate', label: null, account_id: null } : { kind: 'account', label: f.name, account_id: f.account_id };
       if (v === null) res = await walletDb.from('balance_snapshots').delete().eq('id', f.manual.id).select('id');
       else if (f.manual) res = await walletDb.from('balance_snapshots').update({ amount: v }).eq('id', f.manual.id).select('id');
-      else res = await walletDb.from('balance_snapshots').insert({ wallet_id: state.wallet.id, month: m.key + '-01', kind: 'account', label: f.name, account_id: f.account_id, amount: v, source: 'manual' }).select('id');
+      else res = await walletDb.from('balance_snapshots').insert(Object.assign({ wallet_id: state.wallet.id, month: m.key + '-01', amount: v, source: 'manual' }, what)).select('id');
       if (res.error || !res.data || !res.data.length) { failed = res.error ? res.error.message : 'baza nu a primit modificarea'; break; }
       if (v === null) raw.snapshots = raw.snapshots.filter(function (s) { return s.id !== f.manual.id; });
       else if (f.manual) raw.snapshots.forEach(function (s) { if (s.id === f.manual.id) s.amount = v; });
-      else raw.snapshots.push({ id: res.data[0].id, month: m.key + '-01', kind: 'account', label: f.name, account_id: f.account_id, amount: v, expected: null, sort_order: 0, import_ref: null });
+      else raw.snapshots.push(Object.assign({ id: res.data[0].id, month: m.key + '-01', amount: v, expected: null, sort_order: 0, import_ref: null }, what));
       done++;
     }
     state.busy = false;
     state.foundMsg = failed ? 'Nu s-au salvat toate soldurile (' + done + ' din ' + todo.length + '): ' + failed : 'Soldurile au fost salvate.';
     return true;
+  }
+  function parseRate(text) {
+    var t = String(text).trim().replace(',', '.'), v = /^\d+(\.\d{1,4})?$/.test(t) ? parseFloat(t) : 0;
+    return v > 0 ? v : null;
+  }
+  function rateText(fx) { return 'cursul ' + String(fx.rate).replace('.', ',') + ' din ' + B.chelt.monthLabel(fx.from); }
+  // Randurile de completat: conturile in lei, cele in EUR si, daca sunt conturi in EUR, cursul lunii.
+  function foundRows(m) {
+    return m.found.concat(m.foundEur, m.foundEur.length ? [{ account_id: '#curs', isRate: true, name: 'Cursul EUR', manual: m.rate.manual, bank: null, value: m.rate.value }] : []);
   }
   function foundCard(m) {
     var inputs = {}, have = m.found.filter(function (f) { return f.value !== null; }).length, msg = h('p', { class: 'muted', role: 'status' }, state.foundMsg || '');
@@ -877,16 +886,21 @@
       if (await saveFound(m, values)) rebuildWallet(); else { msg.textContent = state.foundMsg || ''; state.foundMsg = ''; }
     }
     return h('div', { class: 'card' }, h('h2', null, 'Soldurile gasite la sfarsitul lunii ' + m.label),
-      h('p', { class: 'muted' }, 'Conturile in lei. Unde exista extras, soldul vine din el; scrie doar ce lipseste sau ce vrei sa corectezi. Un camp gol inseamna soldul din extras. ' +
+      h('p', { class: 'muted' }, 'Unde exista extras, soldul vine din el; scrie doar ce lipseste sau ce vrei sa corectezi. Un camp gol inseamna soldul din extras. ' +
         'Platile cu cardul se socotesc in luna in care au fost facute, deci cele din ultimele zile apar dupa ce incarci si extrasul urmator.'),
-      h('p', null, have === m.found.length ? 'Toate conturile au sold, deci luna foloseste banii gasiti.' : 'Conturi cu sold: ' + have + ' din ' + m.found.length + '. Pana au toate, „La vedere” ramane calculat.'),
-      h('div', { class: 'scroll' }, table([{ t: 'Cont' }, { t: 'Sold (lei)' }, { t: 'De unde' }], m.found.map(function (f) {
-        inputs[f.account_id] = h('input', { type: 'text', inputmode: 'decimal', style: 'width:130px', value: f.manual ? String(f.manual.amount).replace('.', ',') : '', placeholder: f.bank ? f2(f.bank.amount) : '', 'aria-label': 'Soldul gasit pentru ' + f.name });
+      h('p', null, !m.found.length ? 'Nu exista conturi in lei.' : have === m.found.length ? 'Toate conturile in lei au sold, deci luna foloseste banii gasiti.' : 'Conturi in lei cu sold: ' + have + ' din ' + m.found.length + '. Pana au toate, „La vedere” ramane calculat.'),
+      m.foundEur.length ? h('p', null, m.fx ? 'Valuta: ' + f2(m.fx.eur) + ' EUR la ' + rateText(m.fx) + ' = ' + f0(m.fx.value) + ' lei, la „Pus deoparte”.'
+        : 'Valuta: ' + (m.foundEur.some(function (f) { return f.value === null; }) ? 'nu toate conturile in EUR au sold' : 'lipseste cursul') + '; pana atunci „Pus deoparte” o tine la valoarea dinainte.') : null,
+      m.otherCurrency.length ? h('p', { class: 'muted' }, 'Nu intra inca in avere, fiind in alta moneda: ' + m.otherCurrency.join(', ') + '.') : null,
+      h('div', { class: 'scroll' }, table([{ t: 'Cont' }, { t: 'Sold' }, { t: 'De unde' }], foundRows(m).map(function (f) {
+        var unit = f.isRate ? 'lei' : m.foundEur.indexOf(f) >= 0 ? 'EUR' : 'lei';
+        inputs[f.account_id] = h('input', { type: 'text', inputmode: 'decimal', style: 'width:130px', value: f.manual ? String(f.manual.amount).replace('.', ',') : '', placeholder: f.isRate ? (f.value ? String(f.value).replace('.', ',') : '') : f.bank ? f2(f.bank.amount) : '', 'aria-label': f.isRate ? 'Cursul EUR al lunii' : 'Soldul gasit pentru ' + f.name + ', in ' + unit });
         var bank = f.bank ? 'extras, la ' + f.bank.through.slice(8, 10) + '.' + f.bank.through.slice(5, 7) + '.' + f.bank.through.slice(0, 4) : '';
-        return h('tr', null, td(f.name), td(inputs[f.account_id]), h('td', { class: 'muted' }, f.manual ? 'scris de tine' + (f.bank ? '; in extras ' + f2(f.bank.amount) : '') : bank || 'lipseste'));
+        if (f.isRate && !f.manual && f.value) bank = 'cursul din ' + B.chelt.monthLabel(m.rate.from);
+        return h('tr', null, td(f.name), h('td', { style: 'white-space:nowrap' }, inputs[f.account_id], ' ' + unit), h('td', { class: 'muted' }, f.manual ? 'scris de tine' + (f.bank ? '; in extras ' + f2(f.bank.amount) : '') : bank || 'lipseste'));
       }))),
       h('p', { class: 'row' }, h('button', { type: 'button', class: 'primary', onclick: save }, 'Salveaza soldurile'),
-        have < m.found.length ? h('button', { type: 'button', onclick: function () { m.found.forEach(function (f) { var x = inputs[f.account_id]; if (f.value === null && !x.value.trim()) x.value = '0'; }); } }, 'Pune 0 la cele lipsa') : null), msg);
+        m.found.concat(m.foundEur).some(function (f) { return f.value === null; }) ? h('button', { type: 'button', onclick: function () { m.found.concat(m.foundEur).forEach(function (f) { var x = inputs[f.account_id]; if (f.value === null && !x.value.trim()) x.value = '0'; }); } }, 'Pune 0 la cele lipsa') : null), msg);
   }
 
   // Averea: calculul lunii alese (adus + intrat - cheltuit = ramas), evolutia in timp si toate lunile. Socoteala e in avere.js.
@@ -919,7 +933,7 @@
     if (r.intors) steps.push(row('+', 'Intors din depozite', r.intors, 'capitalul; dobanda e la venituri'));
     steps.push(row('−', 'Cheltuit', r.cheltuit, 'fara Datorii'));
     if (r.depus) steps.push(row('−', 'Pus in depozite', r.depus, ''));
-    if (r.valuta) steps.push(row('−', 'Valuta cumparata', r.valuta, 'la suma platita in lei'));
+    if (r.valuta) steps.push(r.valuta > 0 ? row('−', 'Valuta cumparata', r.valuta, 'la suma platita in lei') : row('+', 'Valuta schimbata in lei', -r.valuta, ''));
     if (r.credit) steps.push(row('−', 'Rambursari de credit', r.credit, ''));
     if (r.alte) steps.push(row('−', 'Alte Datorii', r.alte, r.other.map(function (l) { return l.label; }).join('; ')));
     if (r.arRamane !== null) steps.push(row('=', 'Ar trebui sa ramana', r.arRamane, '', true));
@@ -952,12 +966,14 @@
         h('h3', null, 'Luna ' + r.label + ', pas cu pas'),
         r.adus === null ? h('p', { class: 'muted' }, 'In aceasta luna foaia nu aducea soldurile din luna dinainte, deci nu se poate calcula cat ar fi trebuit sa ramana.') : null,
         h('div', { class: 'scroll' }, h('table', { class: 'steps' }, h('tbody', null, steps))),
+        r.fx ? h('p', { class: 'muted' }, 'Pus deoparte: depozite ' + f0(r.inDepozite) + ' lei, valuta ' + f0(r.inValuta) + ' lei (' + f0(r.fx.eur) + ' EUR la ' + rateText(r.fx) + ').' +
+          (Math.abs(r.fxDiff) >= 1 ? ' Valuta e cu ' + f0(Math.abs(r.fxDiff)) + ' lei ' + (r.fxDiff > 0 ? 'mai mult' : 'mai putin') + ' decat cea dinainte plus ce s-a cumparat: din curs sau din cheltuieli si incasari in EUR.' : '')) : null,
         found.length ? h('details', null, h('summary', null, 'Soldul gasit pe conturi (' + found.length + ')'),
           table([{ t: 'Cont' }, { t: 'Gasit', n: 1 }], found.map(function (a) { return h('tr', null, td(a.label), td(f0(a.real), 'n')); }))) : null),
 
-      wallet && state.wallet && r.m.found && r.m.found.length ? foundCard(r.m) : null,
+      wallet && state.wallet && r.m.found && (r.m.found.length || r.m.foundEur.length) ? foundCard(r.m) : null,
 
-      chartCard('Evolutia averii', 'In lei, la sfarsitul fiecarei luni. Distanta dintre linii este ce e pus deoparte: depozite si valuta cumparata, la suma platita.' +
+      chartCard('Evolutia averii', 'In lei, la sfarsitul fiecarei luni. Distanta dintre linii este ce e pus deoparte: depozite si valuta, la suma platita sau, in lunile cu sold gasit in EUR, la cursul lunii.' +
         (anyCalc ? ' Lunile fara sold gasit folosesc soldul calculat.' : '') + (low ? ' „Pus deoparte” scade sub zero unde lipseste deschiderea unui depozit intors.' : ''),
         C.legend(series.map(function (x) { return { name: x.name, color: x.color, value: f0(x.values.filter(function (v) { return v !== null; }).pop()) + ' lei' }; })),
         C.lines({ title: 'Evolutia averii in lei', labels: all.map(function (x) { return x.key.slice(0, 4); }), ticks: januaries, series: series, unit: 'lei', tipTitle: function (k) { return all[k].label; }, onClick: go })),

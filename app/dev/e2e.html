@@ -373,6 +373,9 @@
         var fSnap = must(await db.from('balance_snapshots').insert({ wallet_id: wallet, month: '2026-02-01', kind: 'account', label: 'e2e', account_id: bAcc.id, amount: 12.5, source: 'manual' }).select('id'), 'sold scris de mana');
         var fUp = must(await db.from('balance_snapshots').update({ amount: 0 }).eq('id', fSnap[0].id).select('id, amount'), 'sold corectat');
         var fDel = must(await db.from('balance_snapshots').delete().eq('id', fSnap[0].id).select('id'), 'sold sters');
+        var fRate = must(await db.from('balance_snapshots').insert({ wallet_id: wallet, month: '2026-02-01', kind: 'eur_rate', label: null, account_id: null, amount: 4.9755, source: 'manual' }).select('id, amount'), 'curs scris de mana');
+        var fRateDel = must(await db.from('balance_snapshots').delete().eq('id', fRate[0].id).select('id'), 'curs sters');
+        check('avere: cursul EUR al lunii se salveaza cu 4 zecimale si se sterge', Number(fRate[0].amount) === 4.9755 && fRateDel.length === 1, String(fRate[0].amount));
         check('avere: soldul scris de mana se salveaza, se corecteaza si se sterge', fUp.length === 1 && Number(fUp[0].amount) === 0 && fDel.length === 1);
 
         // rezolvare: o cheltuiala (cu eticheta), un venit, un transfer catre contul neatribuit, o legatura, o linie ignorata
