@@ -367,6 +367,14 @@
           (partyKey.error && partyKey.error.code) + ' / ' + (partyOk.error && partyOk.error.message));
         must(await db.from('bank_parties').update({ action: null, note: null }).eq('id', bl[0].party_id), 'contrapartida inapoi');
 
+        // soldul de la sfarsitul lunii, din extrasul abia incarcat, si unul scris de mana (tabul „Avere”)
+        var wRaw = await window.Buget.bridge.load(db, wallet), wBal = window.Buget.bridge.bankBalances(wRaw.statements, wRaw.bankLines)[bAcc.id + '|' + String(est.periodTo).slice(0, 7)];
+        check('avere: soldul lunii citit din extrasul incarcat este soldul lui final', !!wBal && cents(wBal.amount) === cents(epl.statement.closing), JSON.stringify([est.periodFrom, est.periodTo, wRaw.statements.length]));
+        var fSnap = must(await db.from('balance_snapshots').insert({ wallet_id: wallet, month: '2026-02-01', kind: 'account', label: 'e2e', account_id: bAcc.id, amount: 12.5, source: 'manual' }).select('id'), 'sold scris de mana');
+        var fUp = must(await db.from('balance_snapshots').update({ amount: 0 }).eq('id', fSnap[0].id).select('id, amount'), 'sold corectat');
+        var fDel = must(await db.from('balance_snapshots').delete().eq('id', fSnap[0].id).select('id'), 'sold sters');
+        check('avere: soldul scris de mana se salveaza, se corecteaza si se sterge', fUp.length === 1 && Number(fUp[0].amount) === 0 && fDel.length === 1);
+
         // rezolvare: o cheltuiala (cu eticheta), un venit, un transfer catre contul neatribuit, o legatura, o linie ignorata
         var used = {}, pick = function (fn) { var l = bl.filter(function (x) { return !used[x.id] && x.date >= est.periodFrom && fn(x); })[0]; if (!l) throw new Error('extrasul de test nu are linia cautata'); used[l.id] = 1; return l; };
         var lExp = pick(function (l) { return l.kind === 'card' && l.amount < 0; }), lInc = pick(function (l) { return l.amount > 0; });

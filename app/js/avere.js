@@ -39,7 +39,7 @@
     var last = -1, debts = {}, from = -1, wallet = !!(d.meta && d.meta.source === 'portofel');
     d.months.forEach(function (m) {
       // in foaie, lunile de la sfarsit fara nicio cheltuiala sunt doar pregatite dinainte (nici importul nu le ia)
-      if (m.cheltuit !== 0 || (wallet && m.incomeReceived)) last = m.index;
+      if (m.cheltuit !== 0 || (wallet && (m.incomeReceived || (m.found || []).some(function (f) { return f.value !== null; })))) last = m.index;
       if (from < 0 && m.recon.carry !== null && m.recon.carry !== undefined && Math.abs(m.recon.carry) >= 1) from = m.index;
     });
     d.lines.forEach(function (l) { if (d.categories[l.category].transfer && l.cheltuit) (debts[l.month] || (debts[l.month] = [])).push(l); });

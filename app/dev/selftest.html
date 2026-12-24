@@ -545,6 +545,20 @@
         check('avere: capitalul trecut inca intreg ca venit e semnalat', old.suspects.length === 1 && old.suspects[0].month.key === '2024-05' && f(old, 'lipsa') === '0,0,0,0', String(old.suspects.length));
         var next = run([T('n1', 'income', '2024-06-02', 700), T('n2', 'expense', '2024-06-03', 200)], []).months[4];
         check('avere: o luna noua, fara sold gasit, porneste de la soldul dinainte si e marcata „calculat”', next.adus === 2010 && next.laVedere === 2510 && next.calculat, JSON.stringify([next.adus, next.laVedere]));
+        // soldurile gasite in lunile noi: din extrase (inlantuite, cardul dupa data platii), scrise de mana sau corectate
+        var St = function (from, to, opening) { return { account_id: 'c', period_from: from, period_to: to, opening: opening }; }, Ln = function (booked, date, amount) { return { account_id: 'c', booking_date: booked, date: date, amount: amount }; };
+        var sts = [St('2024-07-01', '2024-07-31', 60), St('2024-06-01', '2024-06-28', 100), St('2024-10-01', '2024-10-31', 5)];
+        var lns = [Ln('2024-06-05', '2024-06-05', -30), Ln('2024-07-01', '2024-06-30', -20), Ln('2024-06-20', '2024-06-20', -10), Ln('2024-07-10', '2024-07-10', 200.1), Ln('2024-10-04', '2024-10-04', 1)];
+        var bb = B.bridge.bankBalances(sts, lns), bbs = Object.keys(bb).sort().map(function (k) { return k + '=' + bb[k].amount; }).join();
+        check('solduri din extrase: inlantuite, plata cu cardul in luna ei, golul nu primeste sold', bbs === 'c|2024-06=40,c|2024-07=240.1,c|2024-10=6' && bb['c|2024-06'].through === '2024-06-30' &&
+          B.bridge.bankBalances([sts[1]], lns)['c|2024-06'].through === '2024-06-28', bbs);
+        var A2 = A.concat([{ id: 'n', name: 'Numerar', type: 'cash', currency: 'RON' }, { id: 'e', name: 'Cont EUR', type: 'current', currency: 'EUR' }, { id: 'cc', name: 'Card de credit', type: 'credit_card', currency: 'RON' }]);
+        var june = [T('n1', 'income', '2024-06-02', 700), T('n2', 'expense', '2024-06-03', 200)];
+        var found = function (man) { return B.avere.compute(B.bridge.build({ accounts: A2, categories: C, transactions: tx.concat([whole], june), snapshots: snaps.concat(man), statements: sts, bankLines: lns })).months[4]; };
+        var Sa = function (id, amount) { return { id: 's' + id, month: '2024-06-01', kind: 'account', label: id, account_id: id, amount: amount, expected: null, import_ref: null }; };
+        var f0m = found([]), f1m = found([Sa('n', 0)]), f2m = found([Sa('n', 25), Sa('c', 50)]);
+        check('solduri gasite: luna ramane calculata pana au sold toate conturile; cel scris de mana il inlocuieste pe cel din extras', f0m.calculat && f0m.m.found.length === 2 &&
+          !f1m.calculat && f1m.gasit === 40 && f2m.gasit === 75 && f2m.lipsa === f1m.lipsa - 35, JSON.stringify([f0m.gasit, f1m.gasit, f2m.gasit]));
         var kinds = [['depozit 5', 'depozit'], ['dep ron', 'depozit'], ['eur 8.9', 'valuta'], ['ramb pc', 'credit'], ['ramb ion', 'alte'], ['card', 'alte'], ['imprumut eur', 'alte'], ['departe', 'alte']];
         check('avere: felul randurilor din Datorii', kinds.every(function (k) { return B.avere.kindOf({ label: k[0] }) === k[1]; }), kinds.map(function (k) { return B.avere.kindOf({ label: k[0] }); }).join());
       }

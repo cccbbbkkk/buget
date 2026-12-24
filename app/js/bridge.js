@@ -14,11 +14,45 @@
 (function (B) {
   'use strict';
 
-  var LOANS = 'imprumuturi si depozite (import)', TRANSFER_NAME = 'Datorii', PAGE = 1000;
+  var LOANS = 'imprumuturi si depozite (import)', UNASSIGNED = 'neatribuit (import)', TRANSFER_NAME = 'Datorii', PAGE = 1000;
 
   function round2(n) { return Math.round(n * 100) / 100; }
   function rowOf(cell) { var m = /(\d+)$/.exec(cell || ''); return m ? parseInt(m[1], 10) : 0; }
   function numOrNull(v) { return v === null || v === undefined ? null : Number(v); }
+
+  // Soldul fiecarui cont la sfarsitul lunilor acoperite de extrase: { 'cont|AAAA-LL': { amount, through } }.
+  // Ca in foaie, o plata cu cardul tine de luna in care s-a platit, nu de cea in care a inregistrat-o banca (deci dupa `date`).
+  // Extrasele se inlantuie cat timp soldul initial al urmatorului este cel la care s-a ajuns si nu lipsesc zile multe; altfel
+  // se porneste din nou de la soldul lui initial. Lunile din goluri nu primesc sold.
+  function bankBalances(statements, lines) {
+    var byAcc = {}, out = {};
+    var cents = function (v) { return Math.round(Number(v) * 100); };
+    var plus = function (iso, n) { return new Date(Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10) + n)).toISOString().slice(0, 10); };
+    var monthEnd = function (key) { return new Date(Date.UTC(+key.slice(0, 4), +key.slice(5, 7), 0)).toISOString().slice(0, 10); };
+    var of = function (id) { return byAcc[id] || (byAcc[id] = { st: [], ln: [] }); };
+    (statements || []).forEach(function (s) { if (s.opening !== null && s.opening !== undefined && s.period_from && s.period_to) of(s.account_id).st.push(s); });
+    (lines || []).forEach(function (l) { of(l.account_id).ln.push(l); });
+    Object.keys(byAcc).forEach(function (id) {
+      var a = byAcc[id], chains = [], c = null;
+      a.st.sort(function (x, y) { return x.period_from < y.period_from ? -1 : x.period_from > y.period_from ? 1 : x.period_to < y.period_to ? 1 : -1; });
+      a.st.forEach(function (s) {
+        if (c && s.period_to <= c.to) return; // cuprins in cele dinainte
+        var reached = c ? a.ln.reduce(function (t, l) { return t + (l.booking_date >= c.from && l.booking_date < s.period_from ? cents(l.amount) : 0); }, c.opening) : null;
+        if (c && s.period_from <= plus(c.to, 7) && reached === cents(s.opening)) { c.to = s.period_to; return; }
+        c = { from: s.period_from, to: s.period_to, opening: cents(s.opening) };
+        chains.push(c);
+      });
+      chains.forEach(function (ch) {
+        var mine = a.ln.filter(function (l) { return l.booking_date >= ch.from && l.booking_date <= ch.to; });
+        for (var key = ch.from.slice(0, 7); ; key = plus(monthEnd(key), 1).slice(0, 7)) {
+          var end = monthEnd(key);
+          if (end > plus(ch.to, 3)) break; // extrasul se opreste uneori in ultima zi lucratoare a lunii
+          out[id + '|' + key] = { amount: mine.reduce(function (t, l) { return t + (l.date <= end ? cents(l.amount) : 0); }, ch.opening) / 100, through: ch.to < end ? ch.to : end };
+        }
+      });
+    });
+    return out;
+  }
 
   function build(raw, options) {
     options = options || {};
@@ -187,6 +221,8 @@
     (raw.snapshots || []).slice().sort(function (a, b) { return (a.sort_order || 0) - (b.sort_order || 0); }).forEach(function (s) {
       var m = byKey[String(s.month).slice(0, 7)];
       if (!m) return;
+      if (s.kind === 'account' && s.account_id && !s.import_ref) return; // soldul scris in aplicatie: la 7b
+      if (s.import_ref) m.sheet = true;
       if (s.kind === 'account') {
         var cell = s.import_ref ? (s.import_ref.split(' ')[1] || '') : '', label = s.label || '';
         var a = { row: 0, ref: cell, label: label, start: numOrNull(s.expected), real: numOrNull(s.amount), formula: '', incomes: [],
@@ -221,6 +257,27 @@
       if (t.kind !== 'income' || !t.import_ref) return;
       var k = t.import_ref.split(' ')[0];
       sheetIncome[k] = (sheetIncome[k] || 0) + Number(t.amount);
+    });
+    // 7b. Lunile care nu vin din foaie: soldul gasit pe fiecare cont in lei, scris de om sau, daca nu, luat din extras.
+    //     Luna primeste un total gasit doar cand toate conturile au sold; altfel ar parea ca lipsesc bani.
+    var bank = bankBalances(raw.statements, raw.bankLines), manual = {};
+    (raw.snapshots || []).forEach(function (s) { if (s.kind === 'account' && s.account_id && !s.import_ref) manual[s.account_id + '|' + String(s.month).slice(0, 7)] = { id: s.id, amount: Number(s.amount) }; });
+    months.forEach(function (m) {
+      if (m.sheet) return;
+      m.found = [];
+      (raw.accounts || []).forEach(function (a) {
+        var k = a.id + '|' + m.key, own = manual[k] || null, st = bank[k] || null;
+        if (a.currency !== 'RON' || a.deleted_at || outside[a.id] || a.type === 'credit_card' || a.name.trim().toLowerCase() === UNASSIGNED) return;
+        if (a.active === false && !own && !st) return;
+        m.found.push({ account_id: a.id, name: a.name, manual: own, bank: st, value: own ? own.amount : st ? st.amount : null });
+      });
+      if (!m.found.length || m.found.some(function (f) { return f.value === null; })) return;
+      m.recon.sunt = round2(m.found.reduce(function (t, f) { return t + f.value; }, 0));
+      m.found.forEach(function (f) {
+        var a = m.accounts.filter(function (q) { return q.label === f.name; })[0];
+        if (!a) { a = { row: 0, ref: '', label: f.name, start: null, real: null, formula: '', incomes: [], kind: 'cont', added: true }; m.accounts.push(a); }
+        a.real = f.value;
+      });
     });
     var maxAccounts = 0;
     months.forEach(function (m) {
@@ -302,16 +359,22 @@
           .eq('wallet_id', walletId).is('deleted_at', null).order('date').order('id');
       }, 'miscari', onProgress, pageSize),
       pages(function (c) {
-        return db.from('balance_snapshots').select('id, month, kind, label, amount, expected, sort_order, import_ref', count(c))
+        return db.from('balance_snapshots').select('id, month, kind, label, account_id, amount, expected, sort_order, import_ref', count(c))
           .eq('wallet_id', walletId).order('month').order('id');
       }, 'constatari lunare', null, pageSize),
       pages(function (c) {
         return db.from('transactions').select('id, kind, amount, import_ref, deleted_at', count(c))
           .eq('wallet_id', walletId).eq('kind', 'income').eq('source', 'import').not('deleted_at', 'is', null).order('id');
-      }, 'venituri sterse', null, pageSize)
+      }, 'venituri sterse', null, pageSize),
+      pages(function (c) {
+        return db.from('bank_statements').select('id, account_id, period_from, period_to, opening', count(c)).eq('wallet_id', walletId).order('period_from').order('id');
+      }, 'extrase', null, pageSize),
+      pages(function (c) {
+        return db.from('bank_lines').select('id, account_id, booking_date, date, amount', count(c)).eq('wallet_id', walletId).order('date').order('id');
+      }, 'liniile extraselor', null, pageSize)
     ]);
-    return { accounts: one(all[0], 'conturi'), categories: one(all[1], 'categorii'), transactions: all[2], snapshots: all[3], deletedIncomes: all[4] };
+    return { accounts: one(all[0], 'conturi'), categories: one(all[1], 'categorii'), transactions: all[2], snapshots: all[3], deletedIncomes: all[4], statements: all[5], bankLines: all[6] };
   }
 
-  B.bridge = { build: build, load: load };
+  B.bridge = { build: build, load: load, bankBalances: bankBalances };
 })(window.Buget = window.Buget || {});
